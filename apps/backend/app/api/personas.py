@@ -1,5 +1,5 @@
 """The team (PRD §7, §11.1): the built-in personas, the user's edits to them, and custom ones.
-Every change is a new version; the crew gets the current one on its next job."""
+Every change is a new version; a worker gets the current one on its next job."""
 
 from datetime import datetime
 from typing import Any

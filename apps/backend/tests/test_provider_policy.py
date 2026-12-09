@@ -8,15 +8,18 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from app.agents.llm import to_chat_messages, to_crewai_tool_call
+from app.agents.chat_model import TOOL_EXTRA_KEY, to_ai_message, to_chat_messages
 from app.db.models import AgentEvent, LLMCall
 from app.providers.base import (
     ChatMessage,
     Completion,
     LLMRequest,
+    LLMResult,
     ProviderError,
     ProviderHealth,
     ToolCall,
@@ -143,13 +146,12 @@ async def test_tools_without_arguments_are_sent_in_a_form_groq_accepts() -> None
 
 
 async def test_optional_tool_arguments_stay_optional_even_from_a_strict_definition() -> None:
-    """CrewAI sends tools in strict mode: every property listed as required, defaults and all.
-    Groq then refused a model's `load_skill` call that left out the optional `file` (live run,
-    HTTP 400 three times in a row). An argument with a default is not required, and the strict
-    flag (which demands that every property be required) is not sent."""
-    from crewai.utilities.agent_utils import convert_tools_to_openai_schema
-
-    from app.agents.tools import SPECS, McpTool
+    """A strict tool definition lists every property as required, defaults and all. Groq then
+    refused a model's `load_skill` call that left out the optional `file` (live run, HTTP 400
+    three times in a row). An argument with a default is not required, and the strict flag (which
+    demands that every property be required) is not sent. The tools the agents are given
+    (LangChain tools made from `SPECS`) already list only the required ones."""
+    from app.agents.tools import make_tools
 
     seen: dict = {}
 
@@ -157,12 +159,18 @@ async def test_optional_tool_arguments_stay_optional_even_from_a_strict_definiti
         seen.update(json.loads(request.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}], "usage": {}})
 
-    schema, description = SPECS["load_skill"]
-    converted = convert_tools_to_openai_schema(
-        [McpTool(name="load_skill", description=description, args_schema=schema)]
-    )
-    tools = converted[0] if isinstance(converted, tuple) else converted
-    assert tools[0]["function"]["parameters"]["required"] == ["name", "file"]  # what CrewAI sends
+    [tool] = make_tools(None, ("load_skill",))  # type: ignore[arg-type]
+    made = convert_to_openai_tool(tool)
+    assert made["function"]["parameters"]["required"] == ["name"]
+    strict = {
+        "type": "function",
+        "function": {
+            **made["function"],
+            "strict": True,
+            "parameters": {**made["function"]["parameters"], "required": ["name", "file"]},
+        },
+    }
+    tools = [strict]
     request = LLMRequest(
         purpose="coder", messages=[ChatMessage(role="user", content="hi")], tools=tools
     )
@@ -571,25 +579,16 @@ async def test_fallback_emits_run_event(
     assert fallback.agent_id == "coder_01"
 
 
-# ---------- CrewAI bridge ----------
+# ---------- LangChain bridge ----------
 
 
-def test_crewai_messages_with_tool_calls_round_trip() -> None:
+def test_langchain_messages_with_tool_calls_round_trip() -> None:
+    call = {"id": "c1", "name": "read_file", "args": {"path": "a.js"}, "type": "tool_call"}
     messages = to_chat_messages(
         [
-            {"role": "system", "content": "s"},
-            {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": "c1",
-                        "type": "function",
-                        "function": {"name": "read_file", "arguments": '{"path": "a.js"}'},
-                    }
-                ],
-            },
-            {"role": "tool", "tool_call_id": "c1", "name": "read_file", "content": "text"},
+            SystemMessage("s"),
+            AIMessage(content="", tool_calls=[call]),
+            ToolMessage(content="text", tool_call_id="c1", name="read_file"),
         ]
     )
     assert messages[1].tool_calls == [
@@ -601,11 +600,17 @@ def test_crewai_messages_with_tool_calls_round_trip() -> None:
         "c1",
         "text",
     )
-    assert to_crewai_tool_call(messages[1].tool_calls[0]) == {
-        "id": "c1",
-        "type": "function",
-        "function": {"name": "read_file", "arguments": '{"path": "a.js"}'},
-    }
+    reply = to_ai_message(
+        llm_result(tool_calls=[ToolCall(id="c1", name="read_file", arguments={"path": "a.js"})])
+    )
+    assert reply.tool_calls == [call]
+
+
+def llm_result(**kwargs: object):
+    return LLMResult(
+        provider="p", model="m", content="", input_tokens=1, output_tokens=1, latency_ms=1,
+        est_cost_usd=None, attempts=1, error=None, **kwargs,
+    )  # type: ignore[arg-type]  # fmt: skip
 
 
 # ---------- API ----------
@@ -773,25 +778,19 @@ async def test_gemini_tool_calls_round_trip_thought_signatures() -> None:
     }
 
 
-async def test_hexllm_reattaches_extras_crewai_dropped() -> None:
-    from app.agents.llm import to_chat_messages
+async def test_a_tool_calls_provider_extras_survive_a_round_trip_through_the_agent_state() -> None:
+    """Gemini thought signatures ride on the AI message and go back to the provider with the
+    next request (the worker graph keeps whole messages in its state)."""
+    signature = {"google": {"thought_signature": "s"}}
+    result = llm_result(
+        tool_calls=[ToolCall(id="g1", name="read_file", arguments={}, extra=signature)]
+    )
 
-    extras = {"g1": {"google": {"thought_signature": "s"}}}
-    crewai_history = [
-        {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {
-                    "id": "g1",
-                    "type": "function",
-                    "function": {"name": "read_file", "arguments": "{}"},
-                }
-            ],
-        }
-    ]
-    [message] = to_chat_messages(crewai_history, extras)
-    assert message.tool_calls is not None and message.tool_calls[0].extra == extras["g1"]
+    reply = to_ai_message(result)
+    assert reply.additional_kwargs[TOOL_EXTRA_KEY] == {"g1": signature}
+    [message] = to_chat_messages([reply])
+
+    assert message.tool_calls is not None and message.tool_calls[0].extra == signature
 
 
 async def test_rate_limit_abbreviations_alone_are_recognized() -> None:

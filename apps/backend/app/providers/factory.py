@@ -1,5 +1,5 @@
-"""Builds the ProviderRouter from settings. Shared by the backend and the crew A2A service, so
-both route, retry, fall back and log model calls identically."""
+"""Builds the ProviderRouter from settings. Every model call of the backend, workers included,
+routes, retries, falls back and is logged the same way."""
 
 from typing import TYPE_CHECKING, Any
 

@@ -1,12 +1,12 @@
 """Three slips found in a live Streamlit mission on free DeepSeek (2026-11-21, PRD D77)."""
 
-import asyncio
 import subprocess
-import threading
 
 import pytest
+from langchain_core.messages import HumanMessage
 
-from app.agents.llm import HexLLM
+from app.agents.chat_model import HexChatModel
+from app.agents.worker_graph import build_worker_graph, final_text
 from app.providers.base import LLMResult, ToolCall
 from app.providers.router import CallContext
 from app.sandbox import runner as sandbox
@@ -50,44 +50,34 @@ def result(content: str | None = None, calls: list[ToolCall] | None = None) -> L
     )  # fmt: skip
 
 
-def run_llm(router: Router, tools):
-    loop = asyncio.new_event_loop()
-    thread = threading.Thread(target=loop.run_forever, daemon=True)
-    thread.start()
-    try:
-        llm = HexLLM(router=router, loop=loop, ctx=CallContext(), purpose="coder")  # type: ignore[arg-type]
-        return llm.call([{"role": "user", "content": "Finish."}], tools=tools)
-    finally:
-        loop.call_soon_threadsafe(loop.stop)
-        thread.join(timeout=5)
+async def run_graph_with(router: Router, tools: list) -> str:
+    model = HexChatModel(router=router, ctx=CallContext(), purpose="coder")  # type: ignore[arg-type]
+    graph = build_worker_graph(model, tools, max_iterations=5, name="slip")
+    state = await graph.ainvoke(
+        {"messages": [HumanMessage("Finish.")], "iterations": 0, "final_now": False}
+    )
+    return final_text(state["messages"])
 
 
 CALL = ToolCall(id="c1", name="write_file", arguments={"path": "a.py"})
 
 
-def test_with_no_tools_offered_tool_calls_are_not_handed_on_and_a_text_answer_is_asked_for():
+async def test_with_no_tools_offered_tool_calls_are_not_handed_on_and_a_text_answer_is_asked_for():
     router = Router([result(calls=[CALL]), result(content='{"implemented": ["a.py"]}')])
 
-    answer = run_llm(router, tools=None)
+    answer = await run_graph_with(router, tools=[])
 
-    assert answer == '{"implemented": ["a.py"]}'  # a string, as the framework needs
+    assert answer == '{"implemented": ["a.py"]}'
     assert len(router.requests) == 2 and router.requests[1].tools is None
     assert "final answer" in router.requests[1].messages[-1].content
+    # The first reply's tool calls were never answered, so they are not sent back to the model.
+    assert not any(m.tool_calls for m in router.requests[1].messages)
 
 
-def test_a_model_that_still_calls_tools_gives_its_text_or_nothing_never_a_list() -> None:
+async def test_a_model_that_still_calls_tools_gives_its_text_or_nothing() -> None:
     router = Router([result(calls=[CALL]), result(content="done", calls=[CALL])])
 
-    assert run_llm(router, tools=None) == "done"
-
-
-def test_with_tools_offered_tool_calls_are_passed_on_as_before() -> None:
-    router = Router([result(calls=[CALL])])
-    tools = [{"type": "function", "function": {"name": "write_file", "parameters": {}}}]
-
-    answer = run_llm(router, tools=tools)
-
-    assert isinstance(answer, list) and len(router.requests) == 1
+    assert await run_graph_with(router, tools=[]) == "done"
 
 
 # ---------- 3. load_skill asked for SKILL.md as one of the skill's files ----------

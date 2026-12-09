@@ -1,7 +1,7 @@
-"""LangChain chat model for LangGraph agents: every call goes through our ProviderRouter, the same
-entry point CrewAI agents use (HexLLM). One router means one place for provider selection,
-retry/fallback, cost estimates, `llm_calls` logging and run events, whichever framework an agent
-belongs to. No LangChain provider integration is used.
+"""LangChain chat model for LangGraph agents: every call goes through our ProviderRouter, the one
+entry point of every agent. One router means one place for provider selection, retry/fallback,
+cost estimates, `llm_calls` logging and run events, whichever agent makes the call. No LangChain
+provider integration is used.
 
 LangChain messages and tool schemas are converted to and from our provider-neutral types. Gemini
 thought signatures on tool calls round-trip through the AI message's `additional_kwargs`.

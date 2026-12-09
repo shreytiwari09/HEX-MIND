@@ -63,7 +63,8 @@ class CallContext:
     complexity: str | None = None
     # When set, the call goes to this persona route instead of the global provider order.
     route: "Route | None" = None
-    # The persona the call is made for (persona crews), recorded in llm_calls for budgets and costs.
+    # The persona the call is made for (persona workers), recorded in llm_calls for budgets and
+    # costs.
     persona_id: str | None = None
     # The prompt variant the call runs under (PRD §11.5, E5), recorded in llm_calls.
     variant_id: str | None = None

@@ -3,7 +3,6 @@
 LangGraph: `handler` returns a LangChain callback handler for one graph invocation; graph and
 node starts and ends, model calls and tool calls become events (node_start/node_end, model_start,
 model_end, model_error, tool_start, tool_end, tool_error).
-CrewAI: `crew_callbacks` returns the crew's step/task callbacks and before/after kickoff hooks.
 
 Each callback becomes (1) a run event (`agent_started`, `agent_finished`, `callback_fired`,
 `schema_validated`) and (2) attributes on the current OpenTelemetry span, so the UI's callback
@@ -13,12 +12,11 @@ changes agent behaviour: every hub callback returns None and swallows its own fa
 
 import asyncio
 import concurrent.futures
-import contextlib
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Coroutine, Iterator
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -69,7 +67,7 @@ class TelemetryHub:
             logger.exception("telemetry: failed to record %s for run %s", type, self.run_id)
 
     def record_threadsafe(self, type: EventType, **kwargs: Any) -> None:
-        """For callbacks that run on a worker thread (CrewAI runs crews in a thread)."""
+        """For callbacks that run on a worker thread (tool calls run in the thread pool)."""
         self._submit(self.record(type, **kwargs))
 
     def _submit(self, coro: Coroutine[Any, Any, None]) -> None:
@@ -136,96 +134,6 @@ class TelemetryHub:
         the run's `execute` step)."""
         return HubCallbackHandler(self, task_id=task_id, parent=parent)
 
-    # ---------- CrewAI ----------
-
-    def crew_callbacks(
-        self, agent_id: str, *, parent: str, task_id: uuid.UUID | None = None
-    ) -> "CrewCallbacks":
-        """`parent` is the graph node the crew runs inside (e.g. `plan` or `coder`)."""
-        return CrewCallbacks(self, agent_id, parent, task_id)
-
-    @contextlib.contextmanager
-    def crew_span(self, agent_id: str) -> Iterator[None]:
-        with tracer.start_as_current_span(f"crewai.crew {agent_id}") as span:
-            span.set_attributes(
-                {
-                    "hexmind.run_id": str(self.run_id),
-                    "agent.name": agent_id,
-                    "agent.framework": "crewai",
-                    "agent.kind": "crew",
-                }
-            )
-            yield
-
-
-@dataclass
-class CrewCallbacks:
-    """CrewAI hooks for a single-agent crew. They run on the crew's worker thread."""
-
-    hub: TelemetryHub
-    agent_id: str
-    parent: str
-    task_id: uuid.UUID | None
-    _started: float = 0.0
-
-    def _fired(self, hook: str, detail: str | None) -> None:
-        self.hub.record_threadsafe(
-            EventType.CALLBACK_FIRED,
-            task_id=self.task_id,
-            agent_id=self.agent_id,
-            framework="crewai",
-            hook=hook,
-            agent=self.agent_id,
-            detail=_clip(detail) if detail else None,
-        )
-
-    def before_kickoff(self, inputs: dict[str, Any] | None) -> dict[str, Any] | None:
-        self._started = time.monotonic()
-        self.hub.record_threadsafe(
-            EventType.AGENT_STARTED,
-            task_id=self.task_id,
-            agent_id=self.agent_id,
-            agent=self.agent_id,
-            framework="crewai",
-            kind="crew",
-            parent=self.parent,
-        )
-        return inputs
-
-    def after_kickoff(self, output: Any) -> Any:
-        self.hub.record_threadsafe(
-            EventType.AGENT_FINISHED,
-            task_id=self.task_id,
-            agent_id=self.agent_id,
-            agent=self.agent_id,
-            framework="crewai",
-            ok=True,
-            duration_ms=int((time.monotonic() - self._started) * 1000) if self._started else None,
-        )
-        return output
-
-    def kickoff_failed(self, error: BaseException) -> None:
-        """CrewAI runs no after-kickoff hook when the crew raises; record the failure."""
-        self.hub.record_threadsafe(
-            EventType.AGENT_FINISHED,
-            task_id=self.task_id,
-            agent_id=self.agent_id,
-            agent=self.agent_id,
-            framework="crewai",
-            ok=False,
-            duration_ms=int((time.monotonic() - self._started) * 1000) if self._started else None,
-        )
-
-    def span(self) -> contextlib.AbstractContextManager[None]:
-        return self.hub.crew_span(self.agent_id)
-
-    def step_callback(self, step: Any) -> None:
-        self._fired("step_callback", describe_step(step))
-
-    def task_callback(self, output: Any) -> None:
-        raw = getattr(output, "raw", None) or str(output)
-        self._fired("task_callback", f"task done: {raw}")
-
 
 class HubCallbackHandler(AsyncCallbackHandler):
     """LangGraph callbacks -> run events and span attributes, the same events the UI reads.
@@ -252,7 +160,7 @@ class HubCallbackHandler(AsyncCallbackHandler):
         self._solo_roots: set[UUID] = set()  # one-node graphs: the node alone is the agent
         self._last: concurrent.futures.Future[None] | None = None
         # OpenTelemetry spans of open agents, model calls and tool calls, current while they run
-        # so CrewAI crew spans and A2A trace context nest under them.
+        # so they nest under each other.
         self._spans: dict[UUID, tuple[trace.Span, object]] = {}
 
     # ----- ordered delivery to the hub's loop -----
@@ -385,6 +293,8 @@ class HubCallbackHandler(AsyncCallbackHandler):
             is_node = not is_root and metadata.get("langgraph_node") == name
             if not (is_root or is_node) or "langgraph:hidden" in (tags or []):
                 return
+            if is_node and metadata.get("hex_hidden"):
+                return  # a step of an agent that is shown as one agent (the worker's tool loop)
             if is_root and metadata.get("hex_graph_kind") == "solo":
                 self._solo_roots.add(run_id)
                 return
@@ -540,16 +450,3 @@ class HubCallbackHandler(AsyncCallbackHandler):
             await self._fired(run_id, "tool_error", f"{name}: {type(error).__name__}: {error}")
         except Exception:
             logger.exception("telemetry: on_tool_error failed")
-
-
-def describe_step(step: Any) -> str:
-    """CrewAI passes AgentAction (a tool use), ToolResult or AgentFinish objects."""
-    kind = type(step).__name__
-    tool = getattr(step, "tool", None)
-    if tool:
-        return f"{kind}: {tool}"
-    for attr in ("output", "result", "text"):
-        value = getattr(step, attr, None)
-        if value:
-            return f"{kind}: {value}"
-    return kind

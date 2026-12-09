@@ -86,8 +86,6 @@ class Settings(BaseSettings):
     # reports) into the user's project. Off: they stay with the mission (D83). The run contract
     # (`.hex/project.json`) is always applied.
     apply_mission_files: bool = False
-    # Agents use native (structured) tool calls; False falls back to CrewAI's text ReAct.
-    native_tool_calling: bool = True
 
     # Approximate token budget for the context bundle sent with chat/router prompts.
     context_budget_tokens: int = 5000
@@ -97,7 +95,7 @@ class Settings(BaseSettings):
     # Files larger than this are not opened in the editor.
     max_editor_file_bytes: int = 2 * 1024 * 1024
 
-    # App-owned state outside any workspace: run worktrees, vector store, CrewAI storage.
+    # App-owned state outside any workspace: run worktrees, user skills.
     data_dir: Path = DEFAULT_DATA_DIR
 
     # Worker swarm.
@@ -116,15 +114,6 @@ class Settings(BaseSettings):
     # in the mission's chat (D71).
     app_autorun_after_mission: bool = True
     sandbox_timeout_s: int = 120
-
-    # CrewAI crews served over A2A (python -m app.a2a). The backend starts the service itself
-    # unless it is already running or autostart is off (e.g. a separate Cloud Run service).
-    crew_service_url: str = "http://127.0.0.1:8766"
-    crew_service_autostart: bool = True
-    a2a_timeout_s: float = 1800
-    # Messaging coordination (PRD §9.8): how often a request that timed out is sent again with the
-    # same exchange id (the crew service answers a repeat from the work already done or in flight).
-    messaging_resends: int = 2
 
     # Response cache for replays (PRD §15.2): off, readwrite (use and fill), replay_only (never
     # live).

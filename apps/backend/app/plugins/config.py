@@ -158,8 +158,8 @@ def valid_id(plugin_id: str) -> bool:
 
 
 class PluginSpec(BaseModel):
-    """A plugin ready to run, as the orchestrator hands it to the crew service for one job
-    (the crew service has no database). Only plugins that are `ready` are ever sent."""
+    """A plugin ready to run, as the orchestrator hands it to a worker for one job
+    (a request carries everything the worker needs). Only plugins that are `ready` are ever sent."""
 
     id: str
     name: str

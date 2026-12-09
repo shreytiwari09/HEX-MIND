@@ -1,5 +1,5 @@
 """Command line for the experiments (PRD §15.2). It talks to the running backend, which holds
-the provider keys, the sandbox and the crew service:
+the provider keys and the sandbox:
 
     python -m app.evaluation.run list
     python -m app.evaluation.run --experiment E4 --repeats 3        # runs a sweep and waits

@@ -6,8 +6,8 @@ creates. Validators and the PM are fixed in code (their kind cannot change), and
 persona is always a worker, because validators are wired in code and research is not started
 by anything yet.
 
-The overlay lives in this process (`persona.set_overrides`); the crew service gets a snapshot of
-the persona with each job and never reads the database.
+The overlay lives in this process (`persona.set_overrides`); each worker job gets a snapshot of
+the persona in its request.
 """
 
 import re

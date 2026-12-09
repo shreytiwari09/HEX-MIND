@@ -1,7 +1,7 @@
 """Wakes event streams when a run gets new events (PRD §12.4, decision D4: push, not polling).
 
 `append_event` calls `pg_notify` in the writer's transaction, so every process that writes
-events (the backend, the CrewAI crew service) wakes every listener once the event is committed.
+events (the backend) wakes every listener once the event is committed.
 The hub holds one dedicated Postgres connection that LISTENs and sets an `asyncio.Event` for each
 stream subscribed to that run. Streams read the events themselves, ordered by `seq`; the wake-up
 only says "look again". A slow safety poll covers a lost connection, so a stream never stalls.

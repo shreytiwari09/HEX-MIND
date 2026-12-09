@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict
 SCHEMA_VERSION = 9
 
 Complexity = Literal["low", "medium", "high"]
+# "adk" and "crewai" are no longer written (D88, D89); runs recorded before stay readable.
 Framework = Literal["adk", "langgraph", "crewai"]
 
 
@@ -206,7 +207,8 @@ class RunCancelled(Payload):
 class AgentStarted(Payload):
     agent: str
     framework: Framework
-    kind: str  # llm | sequential | loop | parallel | custom | crew
+    # llm | sequential | loop | parallel | custom | step | tools | graph | agent | crew (before D89)
+    kind: str
     parent: str | None = None
 
 
@@ -239,6 +241,7 @@ class GuardrailTriggered(Payload):
     reason: str
 
 
+# No longer written (D89 removed A2A); runs recorded before it keep these events.
 class A2AMessage(Payload):
     """One side of an A2A exchange. The orchestrator (client) and the crew service (server)
     both record theirs; `exchange_id` joins them, `trace_id` shows they share one trace."""

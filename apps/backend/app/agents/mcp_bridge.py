@@ -3,7 +3,7 @@ remote servers).
 
 The MCP stdio client runs on its own thread with its own event loop (a Proactor loop on
 Windows), because the server event loop may not support subprocesses (uvicorn --reload on
-Windows uses a selector loop) and because CrewAI calls tools from worker threads anyway.
+Windows uses a selector loop) and because tools are called from worker threads anyway.
 `call_tool` is synchronous and thread-safe.
 """
 

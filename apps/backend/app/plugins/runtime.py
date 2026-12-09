@@ -1,7 +1,7 @@
 """Running plugins for one job (PRD §11.7).
 
 A `PluginHost` starts the plugins a persona has *for this job* (the orchestrator sent only the
-ones that are ready) and offers their tools to the agent as CrewAI tools. Third-party code never
+ones that are ready) and offers their tools to the agent as LangChain tools. Third-party code never
 runs on the host: a stdio plugin is a `docker run -i` process in the hardened sandbox, with the
 worktree mounted only as its configuration says and a network only through the allowlist proxy; a
 remote plugin is reached over https without following redirects.
@@ -13,16 +13,17 @@ no tools from it. What a plugin returns is untrusted data and is marked so.
 import hashlib
 import re
 import subprocess
+import unicodedata
 import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
-from crewai.tools import BaseTool
-from crewai.utilities.string_utils import sanitize_tool_name
+from fastapi.concurrency import run_in_threadpool
+from langchain_core.tools import StructuredTool
 from mcp import StdioServerParameters
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from app.agents.mcp_bridge import McpBridge
 from app.guardrails.injection import mark
@@ -53,10 +54,30 @@ ToolListener = Callable[[str, dict[str, Any], bool, str], None]
 
 
 PREFIX = "plugin_"  # none of H.E.X's own tools starts with this
+MAX_TOOL_NAME = 64  # OpenAI and Bedrock limit
+_CAMEL_UPPER_LOWER = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_CAMEL_LOWER_UPPER = re.compile(r"([a-z])([A-Z])")
+_QUOTES = re.compile(r"""['"]+""")
+_DISALLOWED = re.compile(r"[^a-zA-Z0-9]+")
+
+
+def sanitize_tool_name(name: str, max_length: int = MAX_TOOL_NAME) -> str:
+    """A name every model provider accepts: ASCII lowercase letters, digits and single
+    underscores, camelCase split, at most `max_length` characters (a long name keeps a short
+    hash of itself so two long names stay different)."""
+    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    name = _CAMEL_UPPER_LOWER.sub(r"\1_\2", name)
+    name = _CAMEL_LOWER_UPPER.sub(r"\1_\2", name)
+    name = _QUOTES.sub("", name.lower())
+    name = re.sub(r"_+", "_", _DISALLOWED.sub("_", name)).strip("_")
+    if len(name) > max_length:
+        suffix = "_" + hashlib.sha256(name.encode()).hexdigest()[:8]
+        name = name[: max_length - len(suffix)].rstrip("_") + suffix
+    return name
 
 
 def tool_name(plugin_id: str, name: str, taken: set[str] | None = None) -> str:
-    """The name the model sees: `plugin_<plugin>_<tool>`, in the form CrewAI will give the model
+    """The name the model sees: `plugin_<plugin>_<tool>`, in the form `sanitize_tool_name` gives
     (lowercase letters, digits and underscores), so it never collides with one of H.E.X's own
     tools. Two plugin tools that would get the same name are told apart by a short hash."""
     base = sanitize_tool_name(f"{PREFIX}{plugin_id}_{name}")
@@ -87,14 +108,20 @@ def args_model(name: str, schema: dict[str, Any]) -> type[BaseModel]:
     )
 
 
-class PluginTool(BaseTool):
-    _host: "PluginHost" = PrivateAttr()
-    _plugin_id: str = PrivateAttr()
-    _remote_name: str = PrivateAttr()
+def plugin_tool(
+    host: "PluginHost", plugin_id: str, remote_name: str, *, name: str, description: str,
+    args_schema: type[BaseModel],
+) -> StructuredTool:  # fmt: skip
+    """A plugin's tool for the agent. The call is synchronous (the plugin's own thread and loop),
+    so it runs in the thread pool."""
 
-    def _run(self, **kwargs: Any) -> str:
+    async def call(**kwargs: Any) -> str:
         arguments = {k: v for k, v in kwargs.items() if v is not None}
-        return self._host.call(self._plugin_id, self._remote_name, self.name, arguments)
+        return await run_in_threadpool(host.call, plugin_id, remote_name, name, arguments)
+
+    return StructuredTool(
+        name=name, description=description, args_schema=args_schema, coroutine=call
+    )
 
 
 class PluginHost:
@@ -109,7 +136,7 @@ class PluginHost:
         self.worktree = worktree
         self.listener = listener
         self.failed: dict[str, str] = {}  # plugin id -> why it did not start
-        self.tools: list[BaseTool] = []
+        self.tools: list[StructuredTool] = []
         self._bridges: dict[str, McpBridge] = {}
         self._owners: dict[str, str] = {}  # the name the model sees -> the plugin that owns it
         self._containers: list[str] = []
@@ -118,7 +145,7 @@ class PluginHost:
 
     # ---------- starting ----------
 
-    def start(self) -> list[BaseTool]:
+    def start(self) -> list[StructuredTool]:
         """Start every plugin; returns the tools offered. A plugin that fails is recorded in
         `failed` and skipped."""
         for spec in self.specs:
@@ -170,13 +197,16 @@ class PluginHost:
         for remote, description, schema in bridge.tool_defs[:MAX_TOOLS_PER_PLUGIN]:
             name = tool_name(spec.id, remote, set(self._owners))
             self._owners[name] = spec.id
-            tool = PluginTool(
-                name=name,
-                description=f"[plugin {spec.name}, third-party] {description}"[:1000],
-                args_schema=args_model(name, schema),
+            self.tools.append(
+                plugin_tool(
+                    self,
+                    spec.id,
+                    remote,
+                    name=name,
+                    description=f"[plugin {spec.name}, third-party] {description}"[:1000],
+                    args_schema=args_model(name, schema),
+                )
             )
-            tool._host, tool._plugin_id, tool._remote_name = self, spec.id, remote
-            self.tools.append(tool)
 
     def owner_of(self, name: str) -> str | None:
         """The plugin a tool name belongs to, for the tool-call log."""

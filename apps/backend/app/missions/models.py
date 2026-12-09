@@ -1,4 +1,4 @@
-"""Mission data shared by the orchestrator and the crew service (PRD §9.3, §9.4).
+"""Mission data shared by the orchestrator and the worker agents (PRD §9.3, §9.4).
 
 A `Feature` is one unit of work for one persona. A worker finishes with an `AgentReport`: only
 what the agent can know and say (PRD: "agent-reported"). The orchestrator turns it into a
@@ -61,7 +61,7 @@ class CommandResult(BaseModel):
 
 
 class AgentReport(BaseModel):
-    """What the worker reports about its own work. The crew service validates this shape."""
+    """What the worker reports about its own work. The worker run validates this shape."""
 
     implemented: list[str] = Field(default_factory=list)
     left_undone: list[str] = Field(default_factory=list)

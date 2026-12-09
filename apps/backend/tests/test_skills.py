@@ -28,7 +28,7 @@ from app.skills.registry import (
 )
 from tests.conftest import ScriptedAdapter, use_adapter
 from tests.test_mission_runner import RETRY_MARK, Script, approve, finish, load, new_mission
-from tests.test_persona_crew import REPORT, feature, run_persona, start
+from tests.test_worker_agent import REPORT, feature, run_persona, start
 
 needs_docker = pytest.mark.skipif(not docker_available()[0], reason="Docker unavailable")
 

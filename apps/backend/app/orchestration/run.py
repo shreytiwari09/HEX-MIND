@@ -2,11 +2,11 @@
 
 - prepare:  snapshot the user's workspace, create an isolated git worktree, start the MCP
             workspace server bound to it.
-- plan:     the CrewAI Planner crew (called over A2A) breaks the request into Blackboard
+- plan:     the Planner (a LangGraph agent) breaks the request into Blackboard
             tasks (medium/high complexity); low complexity gets a single task.
 - execute:  a pool of workers claims tasks atomically. Each claimed task runs a reflection
             loop, a LangGraph graph coder -> review_gate -> decide with an edge back to coder:
-            the CrewAI Coder crew (over A2A) edits, the sandbox check runs, the Reviewer model
+            the Coder (a LangGraph agent) edits, the sandbox check runs, the Reviewer model
             (Pydantic ReviewResult) judges, and `decide` applies the acceptance rules; the loop
             ends on a decision or after `rounds` rounds.
 - finalize: diff the worktree against the snapshot, record file_changes, emit diff_ready, and
@@ -32,11 +32,11 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy import select
 from typing_extensions import TypedDict
 
-from app.a2a.client import call_crew
-from app.a2a.protocol import CrewRequest, CrewRole
 from app.agents import roles
 from app.agents.chat_model import HexChatModel
+from app.agents.execute import run_worker
 from app.agents.mcp_bridge import McpWorkspace
+from app.agents.requests import WorkerRequest, WorkerRole
 from app.blackboard import store
 from app.context.project_notes import project_instructions
 from app.context.workspace_scan import list_files, mentioned_files
@@ -119,9 +119,9 @@ class RunWorkflow:
                 session, self.run_id, type, task_id=task_id, agent_id=agent_id, payload=payload
             )
 
-    async def _crew(
+    async def _worker_agent(
         self,
-        role: CrewRole,
+        role: WorkerRole,
         prompt: str,
         expected_output: str,
         *,
@@ -129,18 +129,13 @@ class RunWorkflow:
         parent: str,
         task_id: uuid.UUID | None = None,
     ) -> str:
-        """Run a CrewAI crew over A2A (a2a-sdk client -> crew service)."""
+        """Run the planner or coder as a LangGraph agent in this process."""
         assert self.worktree is not None and self.workspace_root is not None
-        assert self.services.a2a_http is not None, "no A2A client configured"
-        return await call_crew(
+        return await run_worker(
+            self.services,
+            self.telemetry,
             role,
-            hub=self.telemetry,
-            http=self.services.a2a_http,
-            settings=self.services.settings,
-            prompt=prompt,
-            parent=parent,
-            request=CrewRequest(
-                exchange_id=uuid.uuid4(),
+            WorkerRequest(
                 run_id=self.run_id,
                 task_id=task_id,
                 agent_id=agent_id,
@@ -149,6 +144,8 @@ class RunWorkflow:
                 complexity=self.complexity,
                 expected_output=expected_output,
             ),
+            prompt=prompt,
+            parent=parent,
         )
 
     # ---------- nodes ----------
@@ -204,7 +201,7 @@ class RunWorkflow:
         plan: roles.Plan | None = None
         errors: list[str] = []
         for _ in range(2):  # one repair attempt
-            raw = await self._crew(
+            raw = await self._worker_agent(
                 "planner",
                 prompt,
                 "A JSON object with a tasks array",
@@ -531,11 +528,11 @@ class _NoState(TypedDict, total=False):
 
 
 async def coder_step(wf: "RunWorkflow", st: TaskLoopState) -> None:
-    """CrewAI Coder edits files through the MCP tools; then the sandbox check runs."""
+    """The Coder agent edits files through the MCP tools; then the sandbox check runs."""
     st.round += 1
     st.check, st.review = None, None
     before = await wf._worktree_fingerprint()
-    st.summary = await wf._crew(
+    st.summary = await wf._worker_agent(
         "coder",
         roles.coder_prompt(
             title=st.task.title,
@@ -675,7 +672,7 @@ async def decide_step(wf: "RunWorkflow", st: TaskLoopState) -> None:
 
 
 def build_task_graph(workflow: "RunWorkflow", state: TaskLoopState) -> CompiledStateGraph:
-    """Reflection pattern: coder (CrewAI) -> review_gate (Reviewer model) -> decide, with an edge
+    """Reflection pattern: coder (agent) -> review_gate (Reviewer model) -> decide, with an edge
     back to coder until a decision is made or `state.rounds` rounds have run."""
 
     async def coder(_: _NoState) -> _NoState:

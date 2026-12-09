@@ -315,10 +315,10 @@ async def test_the_escalation_is_recorded_in_the_delegation_log_on_the_last_atte
         },
     )
 
-    async def no_changes(role: str, **kwargs: Any) -> str:
+    async def no_changes(*args: Any, **kwargs: Any) -> str:
         return report("Todo model")  # a valid report, but no files changed: it is rejected
 
-    monkeypatch.setattr(runner_module, "call_crew", no_changes)
+    monkeypatch.setattr(runner_module, "run_worker", no_changes)
     mission = await new_mission(client, repo)
 
     await approve(client, mission)

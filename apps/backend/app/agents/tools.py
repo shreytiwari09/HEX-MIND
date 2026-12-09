@@ -1,12 +1,13 @@
-"""CrewAI tools backed by the MCP workspace server. Each call is reported through `on_call` so the
-run gets `tool_called` events."""
+"""LangChain tools backed by the MCP workspace server. Each call is reported through the
+listener so the run gets `tool_called` events."""
 
 import re
 from collections.abc import Callable
 from typing import Any
 
-from crewai.tools import BaseTool
-from pydantic import BaseModel, Field, PrivateAttr
+from fastapi.concurrency import run_in_threadpool
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, Field
 
 from app.agents.mcp_bridge import McpWorkspace
 
@@ -100,30 +101,31 @@ SPECS: dict[str, tuple[type[BaseModel], str]] = {
 }
 
 
-class McpTool(BaseTool):
-    _workspace: McpWorkspace = PrivateAttr()
-    _listener: ToolListener | None = PrivateAttr(default=None)
+def make_tools(
+    workspace: McpWorkspace, names: tuple[str, ...], listener: ToolListener | None = None
+) -> list[StructuredTool]:
+    """One tool per name. The MCP call is synchronous (its own thread and loop), so it runs in the
+    thread pool; the listener sees the full result, the model at most MAX_TOOL_OUTPUT characters."""
+    return [_mcp_tool(workspace, name, listener) for name in names]
 
-    def _run(self, **kwargs: Any) -> str:
-        ok, text = self._workspace.call_tool(self.name, kwargs)
-        if self._listener:
-            self._listener(self.name, kwargs, ok, text)
+
+def _mcp_tool(workspace: McpWorkspace, name: str, listener: ToolListener | None) -> StructuredTool:
+    schema, description = SPECS[name]
+
+    def run(kwargs: dict[str, Any]) -> str:
+        ok, text = workspace.call_tool(name, kwargs)
+        if listener:
+            listener(name, kwargs, ok, text)
         if len(text) > MAX_TOOL_OUTPUT:
             text = text[:MAX_TOOL_OUTPUT] + "\n… (output truncated)"
         return text
 
+    async def call(**kwargs: Any) -> str:
+        # On a worker thread, like the listener: it records events and waits for them to be
+        # written, which must not block the event loop.
+        return await run_in_threadpool(run, kwargs)
 
-def make_tools(
-    workspace: McpWorkspace, names: tuple[str, ...], listener: ToolListener | None = None
-) -> list[BaseTool]:
-    tools: list[BaseTool] = []
-    for name in names:
-        schema, description = SPECS[name]
-        tool = McpTool(name=name, description=description, args_schema=schema)
-        tool._workspace = workspace
-        tool._listener = listener
-        tools.append(tool)
-    return tools
+    return StructuredTool(name=name, description=description, args_schema=schema, coroutine=call)
 
 
 def tool_summary(name: str, args: dict[str, Any], text: str) -> str:

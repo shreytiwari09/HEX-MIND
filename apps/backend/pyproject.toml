@@ -4,15 +4,16 @@ version = "0.1.0"
 description = "Local FastAPI backend for the H.E.X Mind desktop IDE"
 requires-python = ">=3.11"
 dependencies = [
-    "a2a-sdk[http-server]~=0.3.10",
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
-    "crewai[a2a]==1.15.28",
     "fastapi>=0.161.1",
     "httpx>=0.28.1",
     "keyring>=25.7.0",
+    "langchain-core==1.8.5",
     "langgraph==1.2.24",
     "mcp>=1.28.1",
+    "opentelemetry-exporter-otlp-proto-http==1.44.0",
+    "opentelemetry-sdk==1.44.0",
     "pydantic-settings>=2.16.1",
     "pyyaml>=6.0.3",
     "sqlalchemy[asyncio]>=2.1.6",

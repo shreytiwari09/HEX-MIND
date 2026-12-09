@@ -31,8 +31,6 @@ class Services:
     providers: ProviderRouter
     context: ContextManager
     background: BackgroundTasks
-    # HTTP client for the CrewAI crew A2A service (tests use an in-process ASGI transport).
-    a2a_http: httpx.AsyncClient | None = None
     # Runs a run in the background; replaceable so conversation tests need no agents.
     run_executor: RunExecutor | None = None
     # Mission runners that are currently executing, by mission id.

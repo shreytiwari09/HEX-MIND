@@ -260,7 +260,7 @@ class LLMCall(Base):
         "connections.id", nullable=True, ondelete="SET NULL"
     )
     key_label: Mapped[str | None] = mapped_column(String(64))
-    # Which persona the call was made for (persona crews only), to budget and report per persona.
+    # Which persona the call was made for (persona workers only), to budget and report per persona.
     persona_id: Mapped[str | None] = mapped_column(String(32), index=True)
     # The prompt variant the call ran under (PRD §11.5, E5), for comparing configurations.
     variant_id: Mapped[str | None] = mapped_column(String(32), index=True)

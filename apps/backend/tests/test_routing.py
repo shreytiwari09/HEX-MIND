@@ -396,7 +396,7 @@ async def test_a_persona_crew_call_is_served_through_its_assigned_route(
 ) -> None:
     """The exit check in miniature: the Backend persona is assigned a connection with two keys, the
     first is rate limited, and the crew's real model calls rotate to the second."""
-    from tests.test_persona_crew import REPORT, feature, run_persona, start
+    from tests.test_worker_agent import REPORT, feature, run_persona, start
 
     openai = await world.connection("OpenAI", "openai", [("key 1", "a1"), ("key 2", "a2")], OPENAI)
     assigned = await client.put(
@@ -569,7 +569,7 @@ async def test_an_escalation_route_tries_the_stronger_model_first_then_the_norma
 async def test_the_last_attempt_runs_on_the_escalation_model(
     app: FastAPI, client: httpx.AsyncClient, world: World, workspace: Path
 ) -> None:
-    from tests.test_persona_crew import REPORT, feature, run_persona, start
+    from tests.test_worker_agent import REPORT, feature, run_persona, start
 
     openai = await world.connection("OpenAI", "openai", [("key 1", "a1")], OPENAI)
     await client.put(

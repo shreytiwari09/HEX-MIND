@@ -17,8 +17,8 @@ from app.missions.scoping import project_context
 from app.providers.base import Completion, LLMRequest, ToolCall
 from app.skills.registry import SkillRegistry, read_skill_file
 from tests.conftest import ScriptedAdapter, use_adapter
-from tests.test_persona_crew import REPORT, feature, run_persona, start
 from tests.test_skills import make_skill
+from tests.test_worker_agent import REPORT, feature, run_persona, start
 
 ROOT = Path(__file__).resolve().parents[3]
 

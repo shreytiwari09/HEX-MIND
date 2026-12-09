@@ -4,7 +4,7 @@
 Features run **one at a time**, each starting from the code the previous one committed. For
 each feature the runner:
 
-1. calls the feature's persona over A2A (the CrewAI `persona` crew) in the mission worktree;
+1. runs the feature's persona as a LangGraph agent in the mission worktree;
 2. fills in the facts the agent cannot be trusted with: changed files from git, the quick check
    from the sandbox, model, tokens and cost from `llm_calls`;
 3. rejects the attempt if no files changed, or the check failed or ran zero tests;
@@ -36,11 +36,11 @@ from langgraph.graph.state import CompiledStateGraph
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
-from app.a2a.client import CrewCallFailed, call_crew, call_crew_with_resend
-from app.a2a.protocol import PersonaRequest
 from app.agents import variants
+from app.agents.execute import WorkerFailed, run_worker
 from app.agents.mcp_bridge import McpWorkspace
 from app.agents.persona import Persona, UnknownPersona, get_persona
+from app.agents.requests import PersonaRequest
 from app.agents.variants import Variant
 from app.db.models import (
     AgentEvent,
@@ -108,7 +108,6 @@ DEPENDENCY_FILES = (
 # Validators find problems, the builder fixes them, validators look again: at most this often.
 MAX_VALIDATION_ROUNDS = 2
 OUTPUT_IN_HANDOFF = 1500
-PROVIDER_FAILURE_MARKER = "ProviderCallFailed"  # raised by HexLLM once the router gave up
 
 
 def dependency_fingerprint(root: Path) -> str:
@@ -212,14 +211,17 @@ class MissionRunner:
                     payload={"role": role, "variant": self.variant.id},
                 )
 
-    async def _call_worker(self, **kwargs: Any) -> str:
-        """One request to a persona crew. In messaging mode a request that times out is sent
-        again with the same exchange id (PRD §9.8: timeout + resend with an idempotency key)."""
-        if self.coordination == "messaging":
-            return await call_crew_with_resend(
-                resends=self.services.settings.messaging_resends, **kwargs
-            )
-        return await call_crew(**kwargs)
+    async def _call_worker(self, request: PersonaRequest, prompt: str) -> str:
+        """One persona's job, run in this process (D89). Raises `WorkerFailed`."""
+        assert self.telemetry is not None
+        return await run_worker(
+            self.services,
+            self.telemetry,
+            "persona",
+            request,
+            prompt=prompt,
+            parent="mission_runner",
+        )
 
     def _criteria_for(self, mission: Mission, key: str) -> list[str]:
         """The validation criteria of one feature, sent in the request in messaging mode (a
@@ -373,7 +375,7 @@ class MissionRunner:
         return row
 
     async def _attempt(self, key: str, number: int, feedback: str | None) -> Attempt:
-        assert self.telemetry is not None and self.services.a2a_http is not None
+        assert self.telemetry is not None
         async with self.services.sessionmaker.begin() as session:
             row = await self._feature(session, key)
             mission = await session.get(Mission, self.mission_id)
@@ -407,7 +409,7 @@ class MissionRunner:
         if number >= MAX_ATTEMPTS:
             await self._note_escalation(feature, number)
         # Only plugins that are ready now (enabled; approved for their exact configuration if
-        # risky) are sent; the crew service starts nothing else.
+        # risky) are given to the worker; it starts nothing else.
         async with self.services.sessionmaker() as session:
             ready = await plugin_registry.ready_for(session, persona.plugins)
         privacy = await privacy_for(self.services.sessionmaker, self.run_id)
@@ -423,7 +425,6 @@ class MissionRunner:
             for row in ready
         ]
         request = PersonaRequest(
-            exchange_id=uuid.uuid4(),
             run_id=self.run_id,
             agent_id=f"{feature.persona}_{number:02d}",
             worktree=str(self.worktree),
@@ -441,18 +442,10 @@ class MissionRunner:
             escalate=number >= MAX_ATTEMPTS,
         )
         try:
-            text = await self._call_worker(
-                role="persona",
-                hub=self.telemetry,
-                http=self.services.a2a_http,
-                settings=self.services.settings,
-                prompt=f"Feature {feature.id}: {feature.title}",
-                request=request,
-                parent="mission_runner",
-            )
-        except CrewCallFailed as exc:
+            text = await self._call_worker(request, f"Feature {feature.id}: {feature.title}")
+        except WorkerFailed as exc:
             message = str(exc)
-            if PROVIDER_FAILURE_MARKER in message:
+            if exc.provider_outage:
                 await self._reset_feature(key)
                 return Attempt("outage", detail=message[:500])
             return await self._rejected(
@@ -835,7 +828,7 @@ class MissionRunner:
         """Before a milestone is built, QA writes acceptance tests from the validation contract,
         independently of the builders. They go in `tests/acceptance/`, which only QA can write,
         and are committed so builders start from them."""
-        assert self.telemetry is not None and self.services.a2a_http is not None
+        assert self.telemetry is not None
         async with self.services.sessionmaker() as session:
             milestone = await session.get(Milestone, milestone_id)
             mission = await session.get(Mission, self.mission_id)
@@ -865,7 +858,6 @@ class MissionRunner:
         )
         for attempt in range(1, 3):
             request = PersonaRequest(
-                exchange_id=uuid.uuid4(),
                 run_id=self.run_id,
                 agent_id=f"qa_acceptance_{attempt:02d}",
                 worktree=str(self.worktree),
@@ -878,16 +870,8 @@ class MissionRunner:
                 mode="acceptance",
             )
             try:
-                await self._call_worker(
-                    role="persona",
-                    hub=self.telemetry,
-                    http=self.services.a2a_http,
-                    settings=self.services.settings,
-                    prompt=f"Acceptance tests for {key}",
-                    request=request,
-                    parent="mission_runner",
-                )
-            except CrewCallFailed as exc:
+                await self._call_worker(request, f"Acceptance tests for {key}")
+            except WorkerFailed as exc:
                 logger.warning("QA could not write acceptance tests for %s: %s", key, exc)
                 continue
             changes = [

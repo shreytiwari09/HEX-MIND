@@ -1,7 +1,6 @@
-"""TelemetryHub: every LangGraph callback type and the CrewAI hooks become run events and spans."""
+"""TelemetryHub: every LangGraph callback type becomes run events and spans."""
 
 import uuid
-from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -12,7 +11,7 @@ from sqlalchemy import select
 from app.db.models import AgentEvent, Project, Run
 from app.providers.base import Completion, LLMRequest, ToolCall
 from app.providers.router import CallContext
-from app.telemetry.hub import TelemetryHub, describe_step
+from app.telemetry.hub import TelemetryHub
 from app.telemetry.tracing import add_span_processor
 from tests.conftest import ScriptedAdapter, use_adapter
 
@@ -52,44 +51,6 @@ async def _events(app: FastAPI, run_id: uuid.UUID) -> list[AgentEvent]:
                 select(AgentEvent).where(AgentEvent.run_id == run_id).order_by(AgentEvent.seq)
             )
         )
-
-
-async def test_crew_callbacks_record_from_a_worker_thread(
-    app: FastAPI, spans: InMemorySpanExporter
-) -> None:
-    import asyncio
-
-    run_id = await _run(app)
-    hub = TelemetryHub(app.state.services, run_id)
-    callbacks = hub.crew_callbacks("worker-1", parent="coder")
-
-    def crew_thread() -> None:  # CrewAI calls these on its worker thread
-        callbacks.before_kickoff({})
-        callbacks.step_callback(SimpleNamespace(tool="write_file"))
-        callbacks.task_callback(SimpleNamespace(raw="done"))
-        callbacks.after_kickoff("output")
-
-    with callbacks.span():
-        await asyncio.to_thread(crew_thread)
-
-    events = await _events(app, run_id)
-    assert [(e.type, e.payload.get("hook")) for e in events] == [
-        ("agent_started", None),
-        ("callback_fired", "step_callback"),
-        ("callback_fired", "task_callback"),
-        ("agent_finished", None),
-    ]
-    assert all(e.payload["framework"] == "crewai" and e.agent_id == "worker-1" for e in events)
-    assert events[0].payload["kind"] == "crew" and events[0].payload["parent"] == "coder"
-    assert events[1].payload["detail"] == "SimpleNamespace: write_file"
-    crew_spans = [s for s in spans.get_finished_spans() if s.name == "crewai.crew worker-1"]
-    assert crew_spans and crew_spans[0].attributes["agent.framework"] == "crewai"
-
-
-def test_describe_step() -> None:
-    assert describe_step(SimpleNamespace(tool="read_file")) == "SimpleNamespace: read_file"
-    assert describe_step(SimpleNamespace(output="final")) == "SimpleNamespace: final"
-    assert describe_step(object()) == "object"
 
 
 # ---------- LangGraph ----------

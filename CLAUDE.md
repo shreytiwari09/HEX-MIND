@@ -4,11 +4,11 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 
 **`PRD.md` is the single source of truth.** Read the relevant sections before starting any phase or feature. Don't create other planning `.md` files; update `PRD.md` instead, and record changed decisions in its §21.
 
-**Current phase:** the product work D89 to D94 is in progress on branch `product-v1` (plan approved 2026-12-09; PRD §21): LangGraph only with CrewAI and A2A removed (D89), SQLite instead of PostgreSQL (D90), file-style memory (D91), the app starts its own backend (D92), an installer that bundles Python (D93), a report for every mission (D94). Until each is built, the rest of this file describes the code as it is. Before that, the app was ready to ship as a local-first app (PRD D80 to D85; D83: team view, cleanup after Apply, ideas under "Being planned"; D84: Prepare for GitHub and Publish with the user's own `gh` login; D85: the 150 routing labels were written by Claude, so E6 results are agreement with a model's labels): logo, command palette, status bar, one-command setup (`npm run setup`, `npm start`), installers (`npm run package`), MIT license, new README. P1 to P8 are built and tested; live missions run end to end on free models (D65 to D77); command-line projects run in chat and a sandbox terminal opens from chat (D78, D79). No cloud deployment (removed, PRD D87). Google ADK replaced by LangGraph (PRD D88). Next: the top gaps from D82 (publish to a URL, live preview pane, browser tests). Routing labels for E6 are done (150, written by Claude, D85); a human check of 30+ prompts under the owner's name is optional. Deferred: Playwright, research subagents, the edit-format layer, the preview pane (D41, D45); private GitHub skills, an LLM injection classifier, the variant manager UI (D50-D52); redacted prompt storage, automatic resume, notifications while the app is closed (D53, D57); the LLM judge, human spot checks, E2, E3, E6 (D59-D61). Update this line when a phase is done.
+**Current phase:** the product work D89 to D94 is in progress on branch `product-v1` (plan approved 2026-12-09; PRD §21): LangGraph only (D89, first part built: workers run as LangGraph agents in the backend process and CrewAI and A2A are removed; missions as LangGraph graphs with subgraphs are still to do), SQLite instead of PostgreSQL (D90), file-style memory (D91), the app starts its own backend (D92), an installer that bundles Python (D93), a report for every mission (D94). Until each is built, the rest of this file describes the code as it is. Before that, the app was ready to ship as a local-first app (PRD D80 to D85; D83: team view, cleanup after Apply, ideas under "Being planned"; D84: Prepare for GitHub and Publish with the user's own `gh` login; D85: the 150 routing labels were written by Claude, so E6 results are agreement with a model's labels): logo, command palette, status bar, one-command setup (`npm run setup`, `npm start`), installers (`npm run package`), MIT license, new README. P1 to P8 are built and tested; live missions run end to end on free models (D65 to D77); command-line projects run in chat and a sandbox terminal opens from chat (D78, D79). No cloud deployment (removed, PRD D87). Google ADK replaced by LangGraph (PRD D88). Next: the top gaps from D82 (publish to a URL, live preview pane, browser tests). Routing labels for E6 are done (150, written by Claude, D85); a human check of 30+ prompts under the owner's name is optional. Deferred: Playwright, research subagents, the edit-format layer, the preview pane (D41, D45); private GitHub skills, an LLM injection classifier, the variant manager UI (D50-D52); redacted prompt storage, automatic resume, notifications while the app is closed (D53, D57); the LLM judge, human spot checks, E2, E3, E6 (D59-D61). Update this line when a phase is done.
 
 ## Commands (run from the repo root)
 - Database: `npm run db:up`, then `npm run db:migrate` (Postgres on 127.0.0.1:5433)
-- Backend: `npm run dev:backend` (FastAPI on :8765; it starts the CrewAI A2A crew service on :8766)
+- Backend: `npm run dev:backend` (FastAPI on :8765, one process; workers run inside it)
 - First time: `npm run setup`; then `npm start` (backend + app) or `npm run backend` / `npm run dev`
 - Desktop app: `npm run dev`; installer: `npm run package`
 - Experiments (backend running): `python -m app.evaluation.run list`, `--experiment E4 --repeats 3`, `report`; `python -m app.evaluation.missions validate`; `python -m app.evaluation.safety`
@@ -17,20 +17,20 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 - Python runs through `uv` (`uv --directory apps/backend run …`).
 
 ## Where things live
-- `apps/backend/app/`: `orchestration/` (LangGraph graphs: run workflow, reflection loop, conversation), `agents/` (CrewAI roles, LLM adapters, MCP bridge), `a2a/` (crew service and client), `providers/` (ProviderRouter, adapters, pricing), `router/` (Ask/Edit/Auto classifier and policy), `mcp_server/`, `workspace/` (path guard, files, git), `sandbox/`, `blackboard/`, `events/`, `telemetry/`, `context/`, `memory/`, `evaluation/`, `db/`
+- `apps/backend/app/`: `orchestration/` (LangGraph graphs: run workflow, reflection loop, conversation), `agents/` (worker agents: `worker_graph.py` tool loop, `execute.py` run_worker, roles and prompts, tools, chat model, MCP bridge), `providers/` (ProviderRouter, adapters, pricing), `router/` (Ask/Edit/Auto classifier and policy), `mcp_server/`, `workspace/` (path guard, files, git), `sandbox/`, `blackboard/`, `events/`, `telemetry/`, `context/`, `evaluation/`, `db/`
 - `apps/desktop/src/`: `main/` (Electron), `preload/` (3 allow-listed calls), `renderer/src/features/` (chat, editor, explorer, observability, runs, settings, workspace)
 - `apps/backend/app/skills/builtin/coding-standards/`: the coding standards, a built-in skill the builder personas load at runtime (moved from `docs/standards/`, PRD D91)
 - `research_notes/`: research behind the PRD
 
 ## Hard rules
-- **Agent frameworks: LangGraph only** (D89; CrewAI and A2A are being removed on branch `product-v1`). No AutoGen, OpenAI Agents SDK, LiteLLM, LangChain provider integrations, etc.; LangSmith tracing stays off.
+- **Agent frameworks: LangGraph only** (D89; CrewAI and A2A are removed). No AutoGen, OpenAI Agents SDK, LiteLLM, LangChain provider integrations, etc.; LangSmith tracing stays off.
 - **Never fabricate** agent activity, tokens, cost, latency, progress or test results, in code, UI or reports.
 - **Agent claims aren't evidence:** changed files come from git, results from the sandbox.
 - Every model call goes through `ProviderRouter`.
 - Generated code, third-party skills and plugins are untrusted: sandbox, path guard, permissions.
 - The user's files change only on explicit apply; agents work in a git worktree.
 - API keys never go to the renderer, logs, traces, git or the sandbox. Never print or open `.env`.
-- Keep pinned versions: `langgraph 1.2.24`; the `crewai 1.15.28` and `a2a-sdk[http-server]~=0.3.10` pins apply only until D89 removes them (CrewAI breaks on a2a-sdk 1.x).
+- Keep pinned versions: `langgraph 1.2.24`, `langchain-core 1.8.5`.
 
 ## How to work
 - One phase (or one step of a phase) per session, built in small steps.

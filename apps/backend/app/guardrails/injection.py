@@ -16,7 +16,7 @@ What it does, with plain patterns and no model call:
     an attack (a security guide) is still readable, just labelled.
 
 Marking is the action; nothing is blocked here, so a false positive costs a label, not a failure.
-Every marked text becomes a `guardrail_triggered` event (see a2a/server.py).
+Every marked text becomes a `guardrail_triggered` event (see agents/execute.py).
 """
 
 import re

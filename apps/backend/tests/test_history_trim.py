@@ -1,28 +1,27 @@
 """Old tool results are shortened so an agent's loop stops re-paying for them on every step."""
 
-from app.agents.llm import KEEP_RECENT_MESSAGES, OLD_RESULT_CHARS, trim_history
-from app.providers.base import ChatMessage, ToolCall
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+
+from app.agents.worker_graph import KEEP_RECENT_MESSAGES, OLD_RESULT_CHARS, trim_history
 
 FILE = "const x = 1;\n" * 150  # ~2,000 characters, like a small source file
 
 
-def loop(steps: int, *, result: str = FILE) -> list[ChatMessage]:
+def loop(steps: int, *, result: str = FILE) -> list[BaseMessage]:
     """system, task, then `steps` rounds of (assistant asks for a tool, tool answers)."""
-    messages = [
-        ChatMessage(role="system", content="You are a builder."),
-        ChatMessage(role="user", content="Work on this feature. " * 30),
+    messages: list[BaseMessage] = [
+        SystemMessage("You are a builder."),
+        HumanMessage("Work on this feature. " * 30),
     ]
     for i in range(steps):
-        call = ToolCall(id=f"c{i}", name="read_file", arguments={"path": f"f{i}.js"})
-        messages.append(ChatMessage(role="assistant", content="", tool_calls=[call]))
-        messages.append(
-            ChatMessage(role="tool", content=result, tool_call_id=f"c{i}", name="read_file")
-        )
+        call = {"id": f"c{i}", "name": "read_file", "args": {"path": f"f{i}.js"}}
+        messages.append(AIMessage(content="", tool_calls=[call]))
+        messages.append(ToolMessage(content=result, tool_call_id=f"c{i}", name="read_file"))
     return messages
 
 
-def size(messages: list[ChatMessage]) -> int:
-    return sum(len(m.content or "") for m in messages)
+def size(messages: list[BaseMessage]) -> int:
+    return sum(len(m.text) for m in messages)
 
 
 def test_old_long_results_are_shortened_and_recent_ones_are_kept_whole() -> None:
@@ -33,19 +32,19 @@ def test_old_long_results_are_shortened_and_recent_ones_are_kept_whole() -> None
     assert len(trimmed) == len(messages)
     cutoff = len(messages) - KEEP_RECENT_MESSAGES
     for index, (before, after) in enumerate(zip(messages, trimmed, strict=True)):
-        if index >= cutoff or before.role != "tool":
+        if index >= cutoff or not isinstance(before, ToolMessage):
             assert after == before  # recent messages, and anything that is not a tool result
         else:
-            assert after.content.startswith(FILE[:OLD_RESULT_CHARS].rstrip())
-            assert f"shortened from {len(FILE)} characters" in after.content
+            assert after.text.startswith(FILE[:OLD_RESULT_CHARS].rstrip())
+            assert f"shortened from {len(FILE)} characters" in after.text
             assert after.tool_call_id == before.tool_call_id and after.name == before.name
 
 
 def test_tool_calls_and_their_results_stay_paired() -> None:
     trimmed = trim_history(loop(15))
 
-    asked = [c.id for m in trimmed if m.tool_calls for c in m.tool_calls]
-    answered = [m.tool_call_id for m in trimmed if m.role == "tool"]
+    asked = [c["id"] for m in trimmed if isinstance(m, AIMessage) for c in m.tool_calls]
+    answered = [m.tool_call_id for m in trimmed if isinstance(m, ToolMessage)]
     assert asked == answered
 
 

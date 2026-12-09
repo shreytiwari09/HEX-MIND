@@ -184,9 +184,9 @@ async def test_a_running_mission_is_pushed_live_and_matches_the_event_log(
             "filter-helper: Filter helper",
             "Mission complete",
         ]
-        # Events written by the crew's own database work arrive on the same stream.
+        # Events written by the workers' own database work arrive on the same stream.
         kinds = {e["type"] for e in events}
-        assert {"llm_call_completed", "tool_called", "a2a_message", "check_completed"} <= kinds
+        assert {"llm_call_completed", "tool_called", "agent_started", "check_completed"} <= kinds
 
         # Apply and revert show up too, with the reason.
         await client.post(f"/api/missions/{mission['id']}/apply")

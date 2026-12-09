@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.a2a.protocol import PersonaRequest
+from app.agents.requests import PersonaRequest
 from app.db.models import Checkpoint, Milestone
 from app.mcp_server.tools import ToolError, WorkspaceTools
 from app.missions.folder import render_validation_contract
@@ -24,10 +24,10 @@ from app.sandbox.runner import docker_available
 from app.workspace.paths import PathViolation, resolve_in_workspace
 from tests.conftest import ScriptedAdapter, use_adapter
 from tests.test_mission_runner import GOOD, PLAN, Script, approve, finish, load, needs, new_mission
-from tests.test_persona_crew import REPORT, feature, run_persona, start
 from tests.test_run_contract import repo_with
 from tests.test_run_workflow import TODOS_JS, TODOS_TEST
 from tests.test_validators import Validators, milestone_statuses, reports
+from tests.test_worker_agent import REPORT, feature, run_persona, start
 
 needs_docker = pytest.mark.skipif(not docker_available()[0], reason="Docker unavailable")
 
@@ -180,10 +180,10 @@ async def test_creating_a_mission_stores_and_writes_the_contract(
     ).exists()
 
 
-# ---------- QA through a real crew call ----------
+# ---------- QA through a real worker run ----------
 
 
-async def test_qa_writes_acceptance_tests_through_a_crew_call_and_nothing_else(
+async def test_qa_writes_acceptance_tests_through_a_worker_run_and_nothing_else(
     app: FastAPI, workspace: Path
 ) -> None:
     results: list[str] = []
@@ -203,7 +203,6 @@ async def test_qa_writes_acceptance_tests_through_a_crew_call_and_nothing_else(
     use_adapter(app, ScriptedAdapter(handler))
     run_id, worktree = await start(app, workspace)
     request = PersonaRequest(
-        exchange_id=uuid.uuid4(),
         run_id=run_id,
         agent_id="qa_acceptance_01",
         worktree=str(worktree),
@@ -212,17 +211,16 @@ async def test_qa_writes_acceptance_tests_through_a_crew_call_and_nothing_else(
         feature=feature("qa", id="acceptance-m1-model", title=TITLE),
         mode="acceptance",
     )
-    from app.a2a.client import call_crew
+    from app.agents.execute import run_worker
     from app.telemetry.hub import TelemetryHub
 
     services = app.state.services
-    await call_crew(
+    await run_worker(
+        services,
+        TelemetryHub(services, run_id),
         "persona",
-        hub=TelemetryHub(services, run_id),
-        http=services.a2a_http,
-        settings=services.settings,
+        request,
         prompt="acceptance",
-        request=request,
         parent="mission_runner",
     )
 

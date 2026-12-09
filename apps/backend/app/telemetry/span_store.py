@@ -1,6 +1,6 @@
 """Persisting traces in Postgres so they render offline (PRD §14.2).
 
-OpenTelemetry spans are created in two processes (the backend and the CrewAI crew service). This
+OpenTelemetry spans are created by the backend (agents, model calls, tool calls). This
 span processor writes every finished span to the `trace_spans` table, from a background thread so
 that tracing never slows an agent down and a database hiccup never breaks one: a span that cannot
 be written is dropped (and counted), never retried forever.

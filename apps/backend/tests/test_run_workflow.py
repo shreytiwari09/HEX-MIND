@@ -1,4 +1,4 @@
-"""End-to-end run workflow: real git worktree, MCP server subprocess, CrewAI agent loops,
+"""End-to-end run workflow: real git worktree, MCP server subprocess, LangGraph agent loops,
 Blackboard, and Docker sandbox checks. Only the language model is scripted."""
 
 import asyncio
@@ -96,28 +96,21 @@ FILES = {
 }
 
 
-def _action(tool: str, args: dict, native: bool = True) -> Completion:
-    """A tool request: a structured tool call (native mode) or CrewAI text ReAct."""
-    if native:
-        call = ToolCall(id=f"call_{uuid.uuid4().hex[:8]}", name=tool, arguments=args)
-        return Completion(tool_calls=[call])
-    return Completion(
-        content=f"Thought: I will use {tool}.\nAction: {tool}\nAction Input: {json.dumps(args)}"
-    )
+def _action(tool: str, args: dict) -> Completion:
+    """A tool request: a structured tool call."""
+    call = ToolCall(id=f"call_{uuid.uuid4().hex[:8]}", name=tool, arguments=args)
+    return Completion(tool_calls=[call])
 
 
-def _final(answer: str, native: bool = True) -> Completion:
-    if native:
-        return Completion(content=answer)
-    return Completion(content=f"Thought: I now know the final answer\nFinal Answer: {answer}")
+def _final(answer: str) -> Completion:
+    return Completion(content=answer)
 
 
 class AgentScript:
     """Plays the Router, Planner, Coder and Reviewer. The Reviewer requests changes once for
     the filter task to exercise the review loop."""
 
-    def __init__(self, native: bool = True) -> None:
-        self.native = native
+    def __init__(self) -> None:
         self.steps: defaultdict[str, int] = defaultdict(int)
 
     def __call__(self, request: LLMRequest) -> Completion:
@@ -133,7 +126,7 @@ class AgentScript:
                 )
             )
         if request.purpose == "planner":
-            return _final(json.dumps(PLAN), self.native)
+            return _final(json.dumps(PLAN))
         if request.purpose == "coder":
             title = re.search(r"(?m)^Task: (.+)$", prompt).group(1).strip()  # type: ignore[union-attr]
             round_key = f"coder:{title}:{prompt.count('Previous attempt was not accepted')}"
@@ -144,8 +137,8 @@ class AgentScript:
                 files = [("src/filter.js", FILTER_JS_V2)]
             if step < len(files):
                 path, content = files[step]
-                return _action("write_file", {"path": path, "content": content}, self.native)
-            return _final(f"Implemented {title}; tests pass.", self.native)
+                return _action("write_file", {"path": path, "content": content})
+            return _final(f"Implemented {title}; tests pass.")
         if request.purpose == "reviewer":
             title = re.search(r'for the task "(.+?)"', prompt).group(1)  # type: ignore[union-attr]
             self.steps[f"review:{title}"] += 1
@@ -159,7 +152,7 @@ class AgentScript:
                 }
             else:
                 verdict = {"verdict": "approved", "findings": [], "summary": "looks good"}
-            return _final(json.dumps(verdict), self.native)
+            return _final(json.dumps(verdict))
         return Completion(content="An answer.")
 
 
@@ -244,46 +237,37 @@ async def test_agents_build_reviewed_changes_in_an_isolated_worktree(
         assert expected in types, expected
     assert types.count("task_created") == 2
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
-    # Monitoring via callbacks: LangGraph callbacks and CrewAI hooks fed the TelemetryHub.
+    # Monitoring via callbacks: LangGraph callbacks fed the TelemetryHub.
     started = {(e["payload"]["agent"], e["payload"]["framework"]) for e in events
                if e["type"] == "agent_started"}  # fmt: skip
     assert {
         ("run_orchestrator", "langgraph"), ("prepare", "langgraph"), ("plan", "langgraph"),
         ("execute", "langgraph"), ("finalize", "langgraph"), ("reflection_loop", "langgraph"),
         ("coder", "langgraph"), ("review_gate", "langgraph"), ("decide", "langgraph"),
-        ("planner", "crewai"),
+        ("planner", "langgraph"),
     } <= started  # fmt: skip
-    assert any(fw == "crewai" and agent.startswith("coder_") for agent, fw in started)
-    hooks = Counter((e["payload"]["framework"], e["payload"]["hook"]) for e in events
+    assert any(agent.startswith("coder_") for agent, _ in started)
+    assert not any(agent.endswith("_crew") for agent, _ in started)  # no second process, no A2A
+    hooks = Counter((e["payload"]["agent"], e["payload"]["hook"]) for e in events
                     if e["type"] == "callback_fired")  # fmt: skip
-    assert hooks[("langgraph", "model_start")] == 3  # the Reviewer's three model calls
-    assert hooks[("langgraph", "model_end")] == 3
-    assert hooks[("crewai", "step_callback")] > 0 and hooks[("crewai", "task_callback")] > 0
+    workers = {a for a, _ in started if a == "planner" or a.startswith("coder_")}
+    assert sum(n for (a, h), n in hooks.items() if a in workers and h == "model_start") == 9
+    assert sum(n for (a, h), n in hooks.items() if a in workers and h == "model_end") == 9
+    assert sum(n for (a, h), n in hooks.items() if a in workers and h == "tool_start") == 5
+    assert sum(n for (a, h), n in hooks.items() if h == "model_start") == 9 + 3  # + the Reviewer
     schema = [(e["payload"]["agent"], e["payload"]["status"]) for e in events
               if e["type"] == "schema_validated"]  # fmt: skip
     assert schema == [("router", "valid"), ("planner", "valid")] + [("reviewer", "valid")] * 3
     assert types.count("agent_started") == types.count("agent_finished")
 
-    # A2A: the CrewAI crews ran behind A2A client calls. Every exchange has both sides,
-    # the full A2A task lifecycle, one A2A task id, and one trace across the boundary.
-    kinds = {e["payload"]["agent"]: e["payload"]["kind"] for e in events
-             if e["type"] == "agent_started"}  # fmt: skip
-    assert kinds["planner_crew"] == kinds["coder_crew"] == "remote_a2a"
-    exchanges: defaultdict[str, list[dict]] = defaultdict(list)
-    for e in events:
-        if e["type"] == "a2a_message":
-            exchanges[e["payload"]["exchange_id"]].append(e["payload"])
-    assert len(exchanges) == 1 + 3  # one Planner call + one Coder call per round (1 + 2)
-    for messages in exchanges.values():
-        assert [(m["side"], m["direction"], m["task_state"]) for m in messages] == [
-            ("client", "sent", None),
-            ("server", "received", "submitted"),
-            ("server", "sent", "working"),
-            ("server", "sent", "completed"),
-            ("client", "received", "completed"),
-        ]
-        assert len({m["a2a_task_id"] for m in messages[1:]}) == 1
-        assert len({m["trace_id"] for m in messages if m["trace_id"]}) == 1
+    # The workers are LangGraph agents of this process: one agent each, named after the agent id,
+    # under the graph node that asked for them.
+    agents = [(e["payload"]["agent"], e["payload"]["kind"], e["payload"]["parent"])
+              for e in events if e["type"] == "agent_started"]  # fmt: skip
+    assert ("planner", "agent", "plan") in agents
+    coders = [a for a in agents if a[0].startswith("coder_")]
+    assert len(coders) == 3 and all(k == "agent" and p == "coder" for _, k, p in coders)
+    assert not any(e["type"] == "a2a_message" for e in events)
     diff_ready = next(e for e in events if e["type"] == "diff_ready")
     assert sorted(diff_ready["payload"]["files"]) == sorted(changes)
     writes = [
@@ -329,11 +313,7 @@ async def test_provider_failure_fails_the_run_and_cleans_up(
     failed = {e["payload"]["agent"] for e in events
               if e["type"] == "agent_finished" and not e["payload"]["ok"]}  # fmt: skip
     assert {"coder", "reflection_loop", "finalize", "run_orchestrator"} <= failed
-    assert any(agent.startswith("coder_0") for agent in failed)  # the CrewAI crew itself
-    # The remote agent completed its call; the failure is in the A2A task state.
-    a2a = [(e["payload"]["side"], e["payload"]["task_state"]) for e in events
-           if e["type"] == "a2a_message"]  # fmt: skip
-    assert a2a[-2:] == [("server", "failed"), ("client", "failed")]
+    assert any(agent.startswith("coder_0") for agent in failed)  # the coder agent itself
 
 
 class LazyCoderScript:
@@ -523,23 +503,6 @@ async def test_worker_stops_when_its_lease_is_taken(app: FastAPI, empty_repo: Pa
     assert lost is True
     with pytest.raises(asyncio.CancelledError):
         await work
-
-
-async def test_text_react_mode_still_works(
-    app: FastAPI, client: httpx.AsyncClient, empty_repo: Path
-) -> None:
-    """With native tool calling off, agents use CrewAI's text ReAct format."""
-    app.state.services.settings.native_tool_calling = False
-    use_adapter(app, ScriptedAdapter(AgentScript(native=False)))
-
-    exchange = await _start_run(client, empty_repo, "Build a todo module with filtering")
-    await app.state.services.background.wait_all()
-
-    async with app.state.sessionmaker() as session:
-        run = await session.get(Run, uuid.UUID(exchange["run_id"]))
-        statuses = sorted(await session.scalars(select(Task.status)))
-    assert run is not None and run.status == "awaiting_approval"
-    assert statuses == ["completed", "completed"]
 
 
 async def test_changes_without_an_accepted_task_are_not_offered(

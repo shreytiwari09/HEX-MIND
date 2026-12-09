@@ -13,8 +13,8 @@ from app.providers.base import Completion, LLMRequest
 from app.sandbox.runner import docker_available
 from tests.conftest import ScriptedAdapter, use_adapter
 from tests.test_mission_runner import PLAN, Script, approve, finish, load, new_mission
-from tests.test_persona_crew import REPORT, feature, start
 from tests.test_skills import make_skill
+from tests.test_worker_agent import REPORT, feature, start
 
 needs_docker = pytest.mark.skipif(not docker_available()[0], reason="Docker unavailable")
 LONG = "You are the motion designer on this team. You add animation that helps, never decoration."
@@ -226,7 +226,7 @@ async def test_a_plan_can_use_a_custom_persona_and_the_pm_is_told_about_it(
     assert "- motion (Motion designer): You are the motion designer" in _team()
 
 
-async def test_the_crew_runs_as_the_edited_persona_with_its_new_skill(
+async def test_the_worker_runs_as_the_edited_persona_with_its_new_skill(
     app: FastAPI, workspace: Path
 ) -> None:
     make_skill(
@@ -248,22 +248,16 @@ async def test_the_crew_runs_as_the_edited_persona_with_its_new_skill(
         }
     )
 
-    import uuid
-
-    from app.a2a.client import call_crew
-    from app.a2a.protocol import PersonaRequest
+    from app.agents.execute import run_worker
+    from app.agents.requests import PersonaRequest
     from app.telemetry.hub import TelemetryHub
-    from tests.test_persona_crew import PersonaScript  # noqa: F401  (same request builder below)
 
     services = app.state.services
-    await call_crew(
+    await run_worker(
+        services,
+        TelemetryHub(services, run_id),
         "persona",
-        hub=TelemetryHub(services, run_id),
-        http=services.a2a_http,
-        settings=services.settings,
-        prompt="designer",
-        request=PersonaRequest(
-            exchange_id=uuid.uuid4(),
+        PersonaRequest(
             run_id=run_id,
             agent_id="designer_01",
             worktree=str(worktree),
@@ -272,6 +266,7 @@ async def test_the_crew_runs_as_the_edited_persona_with_its_new_skill(
             persona=edited,  # what the orchestrator sends: the persona as the user has it now
             feature=feature("designer"),
         ),
+        prompt="designer",
         parent="test",
     )
 

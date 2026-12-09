@@ -5,8 +5,8 @@ A persona is a profile, not code. Every job builds a fresh agent from one person
 
 Built-in personas are YAML files in `agents/personas/`. A user can edit a built-in persona or
 create a custom one (stored in Postgres, every edit a new version, see `agents/store.py`); the
-stored ones overlay the built-in ones in this process (`set_overrides`). The crew service does not
-read the database: each job it gets carries a snapshot of its persona. `model` is the persona's
+stored ones overlay the built-in ones in this process (`set_overrides`). Each worker job
+carries a snapshot of its persona. `model` is the persona's
 model assignment (resolved in P4 from `model_assignments`). `skills` are names the skill registry
 resolves (`skills/registry.py`); `plugins` are for the plugin manager.
 """

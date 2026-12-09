@@ -1,20 +1,16 @@
-"""Personas, features, handoffs and the generic agent builder (no database, no model calls)."""
+"""Personas, features, handoffs and the agent's system prompt (no database, no model calls)."""
 
-import asyncio
-import uuid
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 from pydantic import ValidationError
 
 from app.agents.build import (
     MAX_HANDOFFS_SHOWN,
-    build_agent,
     feature_prompt,
+    system_prompt,
     tool_names_for,
 )
-from app.agents.llm import HexLLM
 from app.agents.persona import (
     PERSONAS_DIR,
     UnknownPersona,
@@ -30,7 +26,6 @@ from app.missions.models import (
     Handoff,
     MissionContext,
 )
-from app.providers.router import CallContext
 
 WORKERS = {"data", "backend", "designer", "frontend", "devops"}
 VALIDATORS = {"qa", "security", "code-reviewer"}
@@ -55,15 +50,6 @@ def handoff(feature_id: str = "schema", **overrides: object) -> Handoff:
         "procedures_followed": True,
     }
     return Handoff.model_validate({**data, **overrides})
-
-
-def make_llm() -> HexLLM:
-    return HexLLM(
-        router=MagicMock(),
-        loop=asyncio.new_event_loop(),
-        ctx=CallContext(run_id=uuid.uuid4(), agent_id="backend_01"),
-        purpose="coder",
-    )
 
 
 def test_all_ten_builtin_personas_load_with_the_prd_kinds() -> None:
@@ -111,16 +97,14 @@ def test_feature_validation() -> None:
         feature(expected_behavior=[])
 
 
-def test_build_agent_uses_only_its_own_persona() -> None:
+def test_the_system_prompt_uses_only_its_own_persona() -> None:
     backend = get_persona("backend")
-    ctx = MissionContext(worktree=Path("w"), workspace=Path("p"))
-    agent = build_agent(backend, feature(), ctx, llm=make_llm(), tools=[], max_iter=5)
-    assert agent.role == "Backend engineer"
-    assert agent.goal == "Sign-up and login endpoints"
-    assert agent.backstory.strip() == backend.instructions.strip()
-    assert agent.allow_delegation is False
+    prompt = system_prompt(backend, feature())
+    assert prompt.startswith("You are Backend engineer. ")
+    assert backend.instructions.strip() in prompt
+    assert prompt.endswith("Your personal goal is: Sign-up and login endpoints")
     with pytest.raises(ValueError, match="assigned to designer"):
-        build_agent(backend, feature("designer"), ctx, llm=make_llm(), tools=[], max_iter=5)
+        system_prompt(backend, feature("designer"))
 
 
 def test_the_prompt_carries_the_feature_and_earlier_work_but_not_chat_history() -> None:

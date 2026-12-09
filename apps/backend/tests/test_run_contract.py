@@ -37,8 +37,8 @@ from tests.test_mission_runner import (
     needs,
     new_mission,
 )
-from tests.test_persona_crew import REPORT, feature, run_persona, start
 from tests.test_run_workflow import FILTER_JS, FILTER_TEST, TODOS_JS, TODOS_TEST
+from tests.test_worker_agent import REPORT, feature, run_persona, start
 
 needs_docker = pytest.mark.skipif(not docker_available()[0], reason="Docker unavailable")
 IMAGES = ["node:22-alpine", "python:3.11-slim"]

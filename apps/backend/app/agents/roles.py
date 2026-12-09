@@ -1,22 +1,15 @@
-"""Agent roles (plan §6). Planner and Coder are CrewAI agents, run as single-agent,
-single-task crews from LangGraph nodes; the Reviewer is a structured model call in the run's
-reflection loop (orchestration.run) whose schema and prompt live here. Outputs are JSON
-validated with Pydantic; the agents' claims are never trusted for facts we can measure (changed
-files come from git, check results from the sandbox)."""
+"""Agent roles (plan §6). Planner and Coder are worker agents (`agents.execute.run_worker`, a
+LangGraph tool loop) whose system prompts and task prompts live here; the Reviewer is a
+structured model call in the run's reflection loop (orchestration.run) whose schema and prompt
+live here too. Outputs are JSON validated with Pydantic; the agents' claims are never trusted for
+facts we can measure (changed files come from git, check results from the sandbox)."""
 
 import contextlib
 import json
 import re
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
-from crewai import Agent, Crew, Process, Task
-from crewai.tools import BaseTool
 from pydantic import BaseModel, Field, ValidationError
-
-from app.agents.llm import HexLLM
-
-if TYPE_CHECKING:
-    from app.telemetry.hub import CrewCallbacks
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -105,66 +98,18 @@ def _unwrap_schema_echo(data: Any) -> dict[str, Any] | None:
 
 # ---------- agents ----------
 
-
-def planner(llm: HexLLM, tools: list[BaseTool], max_iter: int) -> Agent:
-    return Agent(
-        role="Planner",
-        goal="Break a software request into a few small, independent, testable tasks.",
-        backstory=(
-            "You are a senior engineer planning work for other agents. You inspect the current "
-            "project files before planning, avoid duplicate or overlapping tasks, and never write "
-            "code yourself."
-        ),
-        llm=llm, tools=tools, max_iter=max_iter, allow_delegation=False, verbose=False,
-    )  # fmt: skip
-
-
-def coder(llm: HexLLM, tools: list[BaseTool], max_iter: int) -> Agent:
-    return Agent(
-        role="Coder",
-        goal="Implement one task with small, correct changes and passing tests.",
-        backstory=(
-            "You are a careful engineer. You read the current files before editing, follow the "
-            "project's coding standards, make targeted edits, write tests for your change, and "
-            "run the `test` check before finishing. You never claim results you did not observe."
-        ),
-        llm=llm, tools=tools, max_iter=max_iter, allow_delegation=False, verbose=False,
-    )  # fmt: skip
-
-
-async def run_agent(
-    agent: Agent,
-    description: str,
-    expected_output: str,
-    telemetry: "CrewCallbacks | None" = None,
-) -> str:
-    """Run a single-agent, single-task crew. `telemetry` wires CrewAI's step/task callbacks and
-    before/after kickoff hooks to the TelemetryHub, inside a `crewai.crew` trace span."""
-    task = Task(description=description, expected_output=expected_output, agent=agent)
-    hooks: dict[str, Any] = {}
-    if telemetry is not None:
-        hooks = {
-            "step_callback": telemetry.step_callback,
-            "task_callback": telemetry.task_callback,
-            "before_kickoff_callbacks": [telemetry.before_kickoff],
-            "after_kickoff_callbacks": [telemetry.after_kickoff],
-        }
-    crew = Crew(
-        agents=[agent],
-        tasks=[task],
-        process=Process.sequential,
-        memory=False,
-        verbose=False,
-        **hooks,
-    )
-    with telemetry.span() if telemetry is not None else contextlib.nullcontext():
-        try:
-            result = await crew.kickoff_async()
-        except Exception as exc:
-            if telemetry is not None:
-                telemetry.kickoff_failed(exc)
-            raise
-    return result.raw
+PLANNER_SYSTEM = (
+    "You are Planner. You are a senior engineer planning work for other agents. You inspect the "
+    "current project files before planning, avoid duplicate or overlapping tasks, and never write "
+    "code yourself.\nYour personal goal is: Break a software request into a few small, "
+    "independent, testable tasks."
+)
+CODER_SYSTEM = (
+    "You are Coder. You are a careful engineer. You read the current files before editing, "
+    "follow the project's coding standards, make targeted edits, write tests for your change, and "
+    "run the `test` check before finishing. You never claim results you did not observe.\n"
+    "Your personal goal is: Implement one task with small, correct changes and passing tests."
+)
 
 
 # ---------- prompts ----------

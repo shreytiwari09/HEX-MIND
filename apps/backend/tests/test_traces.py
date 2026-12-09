@@ -351,6 +351,9 @@ async def test_a_trace_larger_than_the_limit_says_it_was_cut(
 
 def test_spans_are_classified_by_what_they_are() -> None:
     assert kind_of("invoke_agent x", {}) == "agent"
+    # A worker agent (D89) is a LangGraph agent span named after its agent id.
+    assert kind_of("invoke_agent backend_01", {"agent.kind": "agent"}) == "agent"
+    # Old runs: the CrewAI crew and A2A spans keep their kinds.
     assert kind_of("call_llm", {}) == "model"
     assert kind_of("chat gpt", {"gen_ai.request.model": "gpt"}) == "model"
     assert kind_of("execute_tool run_check", {}) == "tool"
@@ -389,7 +392,12 @@ async def test_a_mission_leaves_stored_spans_with_no_prompt_text_in_them(
 
     assert body["spans"], "the mission left no stored spans"
     kinds = {s["kind"] for s in body["spans"]}
-    assert "crew" in kinds
+    assert {"agent", "model", "tool"} <= kinds  # the workers are agents of this process
+    assert not kinds & {"crew", "a2a"}
+    names = {s["name"] for s in body["spans"]}
+    assert any(
+        n.startswith("invoke_agent todo-") or n.startswith("invoke_agent backend_") for n in names
+    )
     everything = json.dumps(body)
     assert marker not in everything  # a prompt that carried the marker is nowhere in the trace
     assert "def addTodo" not in everything and "sk-" not in everything

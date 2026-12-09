@@ -8,10 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.a2a.client import CrewServiceProcess, a2a_http_client
 from app.agents import store as persona_store
 from app.api import (
-    a2a,
     apps,
     assignments,
     audit,
@@ -69,11 +67,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         providers=providers_router,
         context=ContextManager(settings.context_budget_tokens),
         background=BackgroundTasks(),
-        a2a_http=a2a_http_client(settings),
         keystore=keystore,
         catalog=model_catalog,
     )
-    crew_service = CrewServiceProcess(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -83,14 +79,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         services.background.spawn(clean_finished_worktrees(services), name="worktree-cleanup")
         if settings.catalog_auto_refresh:
             services.background.spawn(model_catalog.refresh_if_stale(), name="catalog-refresh")
-        if settings.crew_service_autostart:
-            await crew_service.start(services.a2a_http)
         yield
         await app.state.apps.stop_all()  # an app never outlives the backend
         await services.background.cancel_all()
         await app.state.event_hub.stop()
-        crew_service.stop()
-        await services.a2a_http.aclose()
         for adapter in adapters:
             await adapter.aclose()
         await engine.dispose()
@@ -128,7 +120,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         providers,
         conversations,
         tasks,
-        a2a,
         missions,
         connections,
         personas,

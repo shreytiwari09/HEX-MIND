@@ -1,20 +1,13 @@
-"""`build_agent`: one fresh CrewAI agent per job, made from a persona (PRD §7.1, §12.3).
+"""What a persona's agent is told for one feature (PRD §7.1, §12.3): its system prompt and the
+feature prompt.
 
 The agent loads only its own persona's instructions, works on one feature, files a report and
 is discarded. Personas don't share context; earlier work reaches an agent only as the compact
 handoffs of earlier features, never as chat history.
-
-The caller supplies the LLM and the tools because they depend on run-time services (the
-ProviderRouter, the MCP workspace server). Skill and plugin loading arrives with P6, so the
-persona's `skills` and `plugins` names are not used here yet.
 """
 
 import json
 
-from crewai import Agent
-from crewai.tools import BaseTool
-
-from app.agents.llm import HexLLM
 from app.agents.persona import Persona
 from app.agents.tools import BOARD_TOOLS, CODER, READ_ONLY
 from app.missions.models import AgentReport, Feature, Handoff, MissionContext
@@ -53,26 +46,13 @@ def tool_names_for(
     return names
 
 
-def build_agent(
-    persona: Persona,
-    feature: Feature,
-    ctx: MissionContext,
-    *,
-    llm: HexLLM,
-    tools: list[BaseTool],
-    max_iter: int,
-) -> Agent:
+def system_prompt(persona: Persona, feature: Feature) -> str:
+    """The agent's standing instructions: who it is, what it is for, and its persona's text."""
     if feature.persona != persona.id:
         raise ValueError(f"feature {feature.id} is assigned to {feature.persona}, not {persona.id}")
-    return Agent(
-        role=persona.name,
-        goal=feature.title,
-        backstory=persona.instructions.strip(),
-        llm=llm,
-        tools=tools,
-        max_iter=max_iter,
-        allow_delegation=False,
-        verbose=False,
+    return (
+        f"You are {persona.name}. {persona.instructions.strip()}\n"
+        f"Your personal goal is: {feature.title}"
     )
 
 

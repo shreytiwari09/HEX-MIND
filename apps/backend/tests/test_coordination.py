@@ -1,26 +1,18 @@
 """Coordination backends (PRD §9.8): the same mission runs on the blackboard or by messaging.
 
 With messaging the workers have no mission board: no board tools, no reading `.hex/mission/`, and
-everything they need travels in the request. A request that times out is sent again with the same
-exchange id and the crew service does the work only once."""
+everything they need travels in the request."""
 
-import asyncio
-import uuid
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
-from app.a2a import client as a2a_client
-from app.a2a.client import CrewCallFailed, CrewCallTimedOut, call_crew_with_resend
-from app.a2a.server import CrewExecutor
 from app.agents.build import feature_prompt, tool_names_for
 from app.agents.persona import builtin_personas
 from app.agents.tools import BOARD_TOOLS
-from app.events.log import list_events
 from app.mcp_server.tools import ToolError
 from app.missions.models import Feature, MissionContext
 from app.providers.base import Completion, LLMRequest
@@ -180,117 +172,3 @@ async def test_the_coordination_is_validated_and_defaults_to_the_blackboard(
 
     assert default.status_code == 201 and default.json()["coordination"] == "blackboard"
     assert bad.status_code == 422
-
-
-# ---------- timeout, resend and the idempotency key ----------
-
-
-async def test_a_request_that_timed_out_is_sent_again_unchanged() -> None:
-    sent: list[uuid.UUID] = []
-
-    class Request:
-        exchange_id = uuid.uuid4()
-
-    async def flaky(**kwargs: Any) -> str:
-        sent.append(kwargs["request"].exchange_id)
-        if len(sent) < 3:
-            raise CrewCallTimedOut("no answer")
-        return "done"
-
-    original = a2a_client.call_crew
-    a2a_client.call_crew = flaky  # type: ignore[assignment]
-    try:
-        assert await call_crew_with_resend(resends=2, request=Request()) == "done"
-        sent.clear()
-        with pytest.raises(CrewCallTimedOut):
-            await call_crew_with_resend(resends=1, request=Request())
-        assert len(sent) == 2 and len(set(sent)) == 1  # the same idempotency key every time
-    finally:
-        a2a_client.call_crew = original  # type: ignore[assignment]
-
-
-async def test_other_failures_are_not_resent() -> None:
-    calls = 0
-
-    async def broken(**kwargs: Any) -> str:
-        nonlocal calls
-        calls += 1
-        raise CrewCallFailed("the crew failed")
-
-    original = a2a_client.call_crew
-    a2a_client.call_crew = broken  # type: ignore[assignment]
-    try:
-        with pytest.raises(CrewCallFailed):
-            await call_crew_with_resend(resends=3)
-    finally:
-        a2a_client.call_crew = original  # type: ignore[assignment]
-    assert calls == 1
-
-
-async def test_the_crew_service_does_the_work_once_per_exchange() -> None:
-    executor = CrewExecutor(services=None, role="persona")  # type: ignore[arg-type]
-    started = asyncio.Event()
-    release = asyncio.Event()
-    runs: list[str] = []
-
-    async def slow(request: Any, prompt: str, hub: Any) -> str:
-        runs.append(str(request.exchange_id))
-        started.set()
-        await release.wait()
-        return f"result {len(runs)}"
-
-    executor._run_crew = slow  # type: ignore[method-assign]
-
-    class Request:
-        def __init__(self, exchange_id: uuid.UUID) -> None:
-            self.exchange_id = exchange_id
-
-    key = uuid.uuid4()
-    first = asyncio.ensure_future(executor._once(Request(key), "p", None))  # type: ignore[arg-type]
-    await started.wait()
-    first.cancel()  # the caller's connection timed out; the work must carry on
-    again = asyncio.ensure_future(executor._once(Request(key), "p", None))  # type: ignore[arg-type]
-    release.set()
-
-    assert await again == "result 1"
-    assert await executor._once(Request(key), "p", None) == "result 1"  # type: ignore[arg-type]
-    assert await executor._once(Request(uuid.uuid4()), "p", None) == "result 2"  # type: ignore[arg-type]
-    assert len(runs) == 2
-
-
-@needs_docker
-async def test_a_lost_reply_is_resent_without_running_the_feature_twice(
-    app: FastAPI, client: httpx.AsyncClient, repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    script = Recording()
-    use_adapter(app, ScriptedAdapter(script))
-    real = a2a_client.call_crew
-    lost: list[str] = []
-
-    async def lose_first_reply(**kwargs: Any) -> str:
-        text = await real(**kwargs)  # the crew did the work ...
-        if not lost:
-            lost.append(str(kwargs["request"].exchange_id))
-            raise CrewCallTimedOut("the reply never arrived")  # ... but the answer was lost
-        return text
-
-    monkeypatch.setattr(a2a_client, "call_crew", lose_first_reply)
-    mission = await new_mission(client, repo, CONTRACT_PLAN, coordination="messaging")
-
-    await approve(client, mission)
-    await finish(app)
-
-    row, features, run = await load(app, mission["id"])
-    assert row.status == "completed"
-    assert script.attempts["Todo model"] == 1  # one model run, though the request was sent twice
-    async with app.state.sessionmaker() as session:
-        events = await list_events(session, run.id)
-    sent = [
-        e
-        for e in events
-        if e.type == "a2a_message"
-        and e.payload.get("side") == "client"
-        and e.payload.get("direction") == "sent"
-        and e.payload.get("exchange_id") == lost[0]
-    ]
-    assert len(sent) == 2  # visible in the trail: the same exchange, sent twice
