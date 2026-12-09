@@ -1,6 +1,8 @@
 # Installers for the desktop app: `npm run package` (from the repository root).
-# The installer holds the desktop app only; the backend runs from the repository
-# (`npm run backend`), see README "Install". Builds are unsigned.
+# The installer holds the desktop app, the backend and the Python it runs on (PRD D93):
+# scripts/bundle-backend.mjs builds build/bundle/{python,backend} first (the package script runs
+# it), and the extraResources below put them in the app's resources. Docker Desktop is still
+# needed for the sandbox. Builds are not signed with a paid certificate.
 appId: dev.hexmind.desktop
 productName: H.E.X Mind
 copyright: Copyright © 2026 Shrey Tiwari
@@ -10,12 +12,26 @@ directories:
 files:
   - out/**
   - package.json
+  # electron-vite bundles every library into out/, so node_modules is not copied (it was 160 MB).
+  - '!node_modules/**'
 asar: true
+extraResources:
+  - from: build/bundle/python
+    to: python
+  - from: build/bundle/backend
+    to: backend
 mac:
   target: dmg
   category: public.app-category.developer-tools
   icon: build/icon.png
-  identity: null
+  # Ad-hoc signature (no paid certificate): the app and every program inside it get a valid
+  # seal, which Apple Silicon needs to run them. Without a valid seal macOS can call a
+  # downloaded copy "damaged"; with it the user can open it with right-click, Open. Hardened runtime stays off:
+  # it would reject the Electron frameworks and the bundled Python libraries, which carry
+  # other signatures.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
 win:
   target: nsis
   icon: build/icon.png

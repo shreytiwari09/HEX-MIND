@@ -25,3 +25,32 @@ def test_reload_only_with_the_flag(calls: list[dict]) -> None:
     entry.main(["--reload"])
 
     assert calls[0]["reload"] is True
+
+
+def test_check_runs_the_self_test_and_exits_zero(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[object] = []
+    monkeypatch.setattr(entry.uvicorn, "run", lambda *a, **kw: started.append(a))
+
+    with pytest.raises(SystemExit) as stopped:
+        entry.main(["--check"])
+
+    assert stopped.value.code == 0
+    assert capsys.readouterr().out.strip() == "ok"
+    assert started == []  # the check never starts the server
+
+
+def test_check_reports_a_failure_and_exits_non_zero(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> list[str]:
+        raise RuntimeError("files missing from the bundle: providers/pricing.yaml")
+
+    monkeypatch.setattr("app.check.run_check", broken)
+
+    with pytest.raises(SystemExit) as stopped:
+        entry.main(["--check"])
+
+    assert stopped.value.code == 1
+    assert "pricing.yaml" in capsys.readouterr().err

@@ -1,0 +1,48 @@
+# Builds the installers (PRD D93). Run by hand: Actions, "Build installers", Run workflow.
+# Nothing is published: each job uploads its installer as a build artifact.
+# The builds are unsigned (macOS: ad-hoc signature only). The Windows and macOS (Intel) installers
+# have not been run by the owner yet; check them before sharing.
+name: Build installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-14
+            artifact: hex-mind-macos-arm64
+            files: apps/desktop/release/*.dmg
+          - name: macOS (Intel)
+            os: macos-15-intel
+            artifact: hex-mind-macos-x64
+            files: apps/desktop/release/*.dmg
+          - name: Windows
+            os: windows-latest
+            artifact: hex-mind-windows-x64
+            files: apps/desktop/release/*.exe
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.12.5
+      - run: npm ci
+      - run: npm run package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error

@@ -31,3 +31,6 @@ Thumbs.db
 
 # Installers built by npm run package
 apps/desktop/release/
+
+# Backend bundle (Python + backend) made by scripts/bundle-backend.mjs for the installer
+apps/desktop/build/bundle/
