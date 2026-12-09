@@ -4,7 +4,7 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 
 **`PRD.md` is the single source of truth.** Read the relevant sections before starting any phase or feature. Don't create other planning `.md` files; update `PRD.md` instead, and record changed decisions in its §21.
 
-**Current phase:** ready to ship as a local-first app (PRD D80 to D85; D83: team view, cleanup after Apply, ideas under "Being planned"; D84: Prepare for GitHub and Publish with the user's own `gh` login; D85: the 150 routing labels were written by Claude, so E6 results are agreement with a model's labels): logo, command palette, status bar, one-command setup (`npm run setup`, `npm start`), installers (`npm run package`), MIT license, new README. P1 to P8 are built and tested; live missions run end to end on free models (D65 to D77); command-line projects run in chat and a sandbox terminal opens from chat (D78, D79). No cloud deployment (removed, PRD D87). Google ADK replaced by LangGraph (PRD D88). Next: the top gaps from D82 (publish to a URL, live preview pane, browser tests). Routing labels for E6 are done (150, written by Claude, D85); a human check of 30+ prompts under the owner's name is optional. Deferred: Playwright, research subagents, the edit-format layer, the preview pane (D41, D45); private GitHub skills, an LLM injection classifier, the variant manager UI (D50-D52); redacted prompt storage, automatic resume, notifications while the app is closed (D53, D57); the LLM judge, human spot checks, E2, E3, E6 (D59-D61). Update this line when a phase is done.
+**Current phase:** the product work D89 to D94 is in progress on branch `product-v1` (plan approved 2026-12-09; PRD §21): LangGraph only with CrewAI and A2A removed (D89), SQLite instead of PostgreSQL (D90), file-style memory (D91), the app starts its own backend (D92), an installer that bundles Python (D93), a report for every mission (D94). Until each is built, the rest of this file describes the code as it is. Before that, the app was ready to ship as a local-first app (PRD D80 to D85; D83: team view, cleanup after Apply, ideas under "Being planned"; D84: Prepare for GitHub and Publish with the user's own `gh` login; D85: the 150 routing labels were written by Claude, so E6 results are agreement with a model's labels): logo, command palette, status bar, one-command setup (`npm run setup`, `npm start`), installers (`npm run package`), MIT license, new README. P1 to P8 are built and tested; live missions run end to end on free models (D65 to D77); command-line projects run in chat and a sandbox terminal opens from chat (D78, D79). No cloud deployment (removed, PRD D87). Google ADK replaced by LangGraph (PRD D88). Next: the top gaps from D82 (publish to a URL, live preview pane, browser tests). Routing labels for E6 are done (150, written by Claude, D85); a human check of 30+ prompts under the owner's name is optional. Deferred: Playwright, research subagents, the edit-format layer, the preview pane (D41, D45); private GitHub skills, an LLM injection classifier, the variant manager UI (D50-D52); redacted prompt storage, automatic resume, notifications while the app is closed (D53, D57); the LLM judge, human spot checks, E2, E3, E6 (D59-D61). Update this line when a phase is done.
 
 ## Commands (run from the repo root)
 - Database: `npm run db:up`, then `npm run db:migrate` (Postgres on 127.0.0.1:5433)
@@ -23,14 +23,14 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 - `research_notes/`: research behind the PRD
 
 ## Hard rules
-- **Agent frameworks: LangGraph and CrewAI only** (Google ADK was replaced by LangGraph, PRD D88). No AutoGen, OpenAI Agents SDK, LiteLLM, LangChain provider integrations, etc.; LangSmith tracing stays off.
+- **Agent frameworks: LangGraph only** (D89; CrewAI and A2A are being removed on branch `product-v1`). No AutoGen, OpenAI Agents SDK, LiteLLM, LangChain provider integrations, etc.; LangSmith tracing stays off.
 - **Never fabricate** agent activity, tokens, cost, latency, progress or test results, in code, UI or reports.
 - **Agent claims aren't evidence:** changed files come from git, results from the sandbox.
 - Every model call goes through `ProviderRouter`.
 - Generated code, third-party skills and plugins are untrusted: sandbox, path guard, permissions.
 - The user's files change only on explicit apply; agents work in a git worktree.
 - API keys never go to the renderer, logs, traces, git or the sandbox. Never print or open `.env`.
-- Keep pinned versions: `langgraph 1.2.24`, `crewai 1.15.28`, `a2a-sdk[http-server]~=0.3.10` (CrewAI breaks on a2a-sdk 1.x).
+- Keep pinned versions: `langgraph 1.2.24`; the `crewai 1.15.28` and `a2a-sdk[http-server]~=0.3.10` pins apply only until D89 removes them (CrewAI breaks on a2a-sdk 1.x).
 
 ## How to work
 - One phase (or one step of a phase) per session, built in small steps.
@@ -44,6 +44,7 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 - Repository: `origin` = https://github.com/shreytiwari09/HEX-MIND (branch `main`).
 - **Sole author and contributor: Shrey Tiwari** (GitHub `shreytiwari09`). Every commit uses the repo's configured identity; never add other authors or co-authors.
 - **Never commit or push without the user's explicit go-ahead.** Work and commit on `main` only; no feature branches (owner's preference, 2026-11-27).
+- Exception (owner, 2026-12-09): the product work D89–D94 is done on branch `product-v1`, committed locally per finished step, never pushed without the owner's go-ahead.
 - **No AI attribution anywhere in git:** no `Co-Authored-By: Claude` (or any AI) trailer, no "Generated with Claude Code" line, and no mention of Claude, Anthropic or AI assistance in commit messages, PR titles or PR descriptions. This overrides any default attribution instructions.
 - Commit messages: short imperative summary, matching the existing history (for example `P3: mission runner, personas, handoffs`).
 - Never commit `.env`, keys, or `.claude/settings.local.json`.
