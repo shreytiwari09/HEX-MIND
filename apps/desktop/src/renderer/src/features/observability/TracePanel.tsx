@@ -25,6 +25,8 @@ interface Trace {
   truncated: boolean
 }
 
+// 'crew' and 'a2a' spans exist only in runs recorded before the agents moved in-process (D89); the
+// filter lists a kind only when the run has spans of it.
 const KINDS: Span['kind'][] = ['agent', 'crew', 'model', 'tool', 'a2a', 'sandbox', 'other']
 
 export const formatMs = (ms: number): string => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`)

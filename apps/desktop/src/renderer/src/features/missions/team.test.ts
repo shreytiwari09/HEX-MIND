@@ -64,6 +64,39 @@ describe('team activity from real events', () => {
     expect(team[0]).toMatchObject({ id: 'qa', state: 'failed', doing: 'Verdict on m1: fail, 2 findings' })
   })
 
+  it('credits in-process worker agents under mission_runner to their persona', () => {
+    const agent = (name: string, parent = 'mission_runner') =>
+      ev('agent_started', name, { agent: name, framework: 'langgraph', kind: 'agent', parent })
+    const team = teamActivity(
+      [
+        ev('agent_started', 'mission_runner', { agent: 'mission_runner', framework: 'langgraph', kind: 'graph', parent: null }),
+        feature('in_progress', 'backend'),
+        agent('backend_01'),
+        ev('callback_fired', 'backend_01', { framework: 'langgraph', hook: 'model_start', agent: 'backend_01', detail: 'm' }),
+        ev('tool_called', 'backend_01', { tool: 'write_file', ok: true, summary: 'app.py: created' }),
+        ev('validator_started', 'qa_acceptance_01', { validator: 'qa', milestone_id: 'm1', round: 1 }),
+        agent('qa_acceptance_01')
+      ],
+      true
+    )
+    expect(team.map((m) => m.id).sort()).toEqual(['backend', 'qa']) // mission_runner is shared, not a member
+    expect(team.find((m) => m.id === 'backend')!.steps.map((s) => s.text)).toContain('Writing app.py')
+    expect(team.find((m) => m.id === 'qa')!.state).toBe('working')
+  })
+
+  it('still reads runs recorded with the persona_crew wrapper', () => {
+    expect(personaOf('persona_crew')).toBeNull()
+    const team = teamActivity(
+      [
+        feature('in_progress', 'backend'),
+        ev('agent_started', 'persona_crew', { agent: 'persona_crew', framework: 'langgraph', kind: 'remote_a2a', parent: 'mission_runner' }),
+        ev('agent_started', 'backend_01', { agent: 'backend_01', framework: 'crewai', kind: 'crew', parent: 'persona_crew' })
+      ],
+      true
+    )
+    expect(team.map((m) => m.id)).toEqual(['backend'])
+  })
+
   it('words tool calls as plain sentences', () => {
     const say = (tool: string, summary: string, ok = true) =>
       teamActivity([feature('in_progress', 'backend'), ev('tool_called', 'backend_01', { tool, ok, summary })], true)[0].steps.at(-1)?.text

@@ -4,7 +4,7 @@ const LABELS: Record<Framework, string> = { adk: 'ADK', langgraph: 'LangGraph', 
 const TITLES: Record<Framework, string> = {
   adk: 'Google ADK agent (recorded before the move to LangGraph)',
   langgraph: 'LangGraph graph or node',
-  crewai: 'CrewAI crew'
+  crewai: 'CrewAI crew (recorded before CrewAI was removed)'
 }
 
 /** Criterion 7: which framework runs this agent, colour-coded everywhere it appears. */

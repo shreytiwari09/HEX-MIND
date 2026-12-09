@@ -4,20 +4,18 @@ import { EmptyState } from '../../components/Panel'
 import type { ApiClient, Run } from '../../lib/api'
 import { useRunEvents } from '../runs/useRunEvents'
 import { useRunTasks } from '../runs/useRunTasks'
-import { A2AExplorer } from './A2AExplorer'
 import { AgentGrid } from './AgentGrid'
 import { AuditPanel } from './AuditPanel'
 import { ActivityFeed, TeamRoster } from '../missions/TeamRoster'
 import { BlackboardBoard } from './BlackboardBoard'
 import { CallbackStream } from './CallbackStream'
-import { MessageFlow } from './MessageFlow'
 import { PatternTopology } from './PatternTopology'
 import { SchemaChecks } from './SchemaChecks'
 import { TracePanel } from './TracePanel'
 
-const TABS = ['Overview', 'Blackboard', 'Agents', 'Callbacks', 'Schema checks', 'A2A', 'Messages', 'Topology', 'Trace', 'Audit'] as const
+const TABS = ['Overview', 'Blackboard', 'Agents', 'Callbacks', 'Schema checks', 'Topology', 'Trace', 'Audit'] as const
 /** The views for people debugging the agents; the Overview is for everyone. */
-const DEVELOPER_TABS = new Set<Tab>(['Callbacks', 'Schema checks', 'A2A', 'Messages', 'Trace', 'Audit'])
+const DEVELOPER_TABS = new Set<Tab>(['Callbacks', 'Schema checks', 'Trace', 'Audit'])
 type Tab = (typeof TABS)[number]
 
 interface Props {
@@ -94,10 +92,6 @@ export function ObservabilityView({ api, runId }: Props) {
           <CallbackStream events={events} />
         ) : tab === 'Schema checks' ? (
           <SchemaChecks events={events} />
-        ) : tab === 'A2A' ? (
-          <A2AExplorer api={api} events={events} tasks={tasks} />
-        ) : tab === 'Messages' ? (
-          <MessageFlow events={events} tasks={tasks} />
         ) : tab === 'Trace' ? (
           <TracePanel api={api} runId={runId} />
         ) : tab === 'Audit' ? (

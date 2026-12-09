@@ -14,8 +14,10 @@ const PATTERN: Record<string, string> = {
   parallel: 'Parallel',
   llm: 'LLM agent',
   custom: 'Deterministic step',
-  crew: 'CrewAI crew',
-  remote_a2a: 'A2A remote agent'
+  agent: 'LangGraph agent',
+  // Only runs recorded before the agents moved in-process (D89) carry these two.
+  crew: 'CrewAI crew (older runs)',
+  remote_a2a: 'A2A remote agent (older runs)'
 }
 
 /**
@@ -29,8 +31,8 @@ export function PatternTopology({ events }: { events: AgentEvent[] }) {
   return (
     <div className="obs-topology">
       <p className="obs-note">
-        LangGraph orchestrates (<FrameworkBadge framework="langgraph" />); CrewAI crews do the planning and coding (
-        <FrameworkBadge framework="crewai" />), reached over A2A. Highlighted nodes are running now.
+        LangGraph graphs orchestrate the run and the agents (<FrameworkBadge framework="langgraph" />) do the planning
+        and coding in the same process. Highlighted nodes are running now.
       </p>
       <ul className="topology" role="tree" aria-label="Agent topology">
         {roots.map((node) => (

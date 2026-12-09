@@ -52,20 +52,8 @@ const EVENTS: AgentEvent[] = [
   { ...base, event_id: 'e2', seq: 2, type: 'callback_fired', payload: { framework: 'adk', hook: 'after_model_callback', agent: 'reviewer', detail: 'groq/m' } },
   { ...base, event_id: 'e3', seq: 3, type: 'agent_started', payload: { agent: 'coder_02', framework: 'crewai', kind: 'crew', parent: 'coder' } },
   { ...base, event_id: 'e4', seq: 4, type: 'schema_validated', payload: { agent: 'reviewer', schema_name: 'ReviewResult', status: 'fallback', errors: ['provider error: quota'] } },
-  {
-    ...base,
-    event_id: 'e5',
-    seq: 5,
-    type: 'a2a_message',
-    payload: { direction: 'sent', side: 'client', agent: 'orchestrator', peer: 'coder_crew', exchange_id: 'x1', a2a_task_id: null, context_id: null, task_state: null, trace_id: 't', duration_ms: null, summary: 'Implement it' }
-  },
-  {
-    ...base,
-    event_id: 'e6',
-    seq: 6,
-    type: 'a2a_message',
-    payload: { direction: 'received', side: 'server', agent: 'coder_crew', peer: 'orchestrator', exchange_id: 'x1', a2a_task_id: 'a2a-1', context_id: 'c', task_state: 'submitted', trace_id: 't', duration_ms: null, summary: null }
-  }
+  { ...base, event_id: 'e5', seq: 5, type: 'agent_started', payload: { agent: 'backend_01', framework: 'langgraph', kind: 'agent', parent: 'mission_runner' } },
+  { ...base, event_id: 'e6', seq: 6, type: 'callback_fired', payload: { framework: 'langgraph', hook: 'model_start', agent: 'backend_01', detail: 'groq/m' } }
 ]
 
 function api(): ApiClient {
@@ -73,14 +61,6 @@ function api(): ApiClient {
     get: vi.fn(async (path: string) => {
       if (path === '/tasks') return TASKS
       if (path === '/runs/r1/events') return EVENTS
-      if (path === '/a2a/agents')
-        return [
-          {
-            role: 'coder',
-            reachable: true,
-            card: { name: 'coder_crew', description: 'CrewAI Coder crew', url: 'http://127.0.0.1:8766/coder/', version: '0.1.0', skills: [{ id: 'code', name: 'Implement a task', description: '' }] }
-          }
-        ]
       return { id: 'r1', title: 'Build todo', status: 'executing', strategy: 'plan_execute_review', last_event_seq: 4 }
     }),
     post: vi.fn(),
@@ -108,8 +88,9 @@ describe('ObservabilityView', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Callbacks' }))
     expect(await screen.findByText('after_model_callback')).toBeInTheDocument()
     expect(screen.getAllByText('ADK').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('CrewAI').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('CrewAI').length).toBeGreaterThan(0) // an older run still shows its CrewAI callbacks
     expect(screen.getByRole('option', { name: 'LangGraph' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'CrewAI (older runs)' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Agents' }))
     expect(screen.getByRole('list', { name: 'Agents' })).toHaveTextContent('reviewer')
@@ -120,22 +101,39 @@ describe('ObservabilityView', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Topology' }))
     expect(screen.getByRole('tree', { name: 'Agent topology' })).toHaveTextContent('reviewer')
-    expect(screen.getByText(/LangGraph orchestrates/)).toBeInTheDocument()
+    expect(screen.getByText(/LangGraph graphs orchestrate/)).toBeInTheDocument()
   })
 
-  it('shows agent cards and A2A exchanges', async () => {
+  it('has no A2A or Messages tab, and lists LangGraph agents with their model hooks', async () => {
     render(<ObservabilityView api={api()} runId="r1" />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Blackboard' }))
     await screen.findByText('Filter helper')
     fireEvent.click(screen.getByLabelText('Developer details'))
-    fireEvent.click(screen.getByRole('tab', { name: 'A2A' }))
-    expect(await screen.findByText('http://127.0.0.1:8766/coder/')).toBeInTheDocument()
-    expect(screen.getByText('Implement a task')).toBeInTheDocument()
-    const exchanges = screen.getByRole('region', { name: 'A2A exchanges' })
-    expect(exchanges).toHaveTextContent('orchestrator → coder_crew')
-    expect(exchanges).toHaveTextContent('A2A task a2a-1')
-    expect(exchanges).toHaveTextContent('one trace across A2A')
-    expect(exchanges).not.toHaveTextContent('ADK orchestrator')
+    expect(screen.queryByRole('tab', { name: 'A2A' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Messages' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Callbacks' }))
+    expect(await screen.findByText('model_start')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Topology' }))
+    const tree = screen.getByRole('tree', { name: 'Agent topology' })
+    expect(tree).toHaveTextContent('backend_01')
+    expect(tree).toHaveTextContent('LangGraph agent')
+    expect(tree).toHaveTextContent('CrewAI crew (older runs)')
+  })
+
+  it('offers CrewAI and ADK filters only for runs that recorded them', async () => {
+    const current = {
+      get: vi.fn(async (path: string) =>
+        path === '/tasks' ? [] : path === '/runs/r1/events' ? EVENTS.filter((e) => e.seq >= 5) : { id: 'r1', title: 'Build todo', status: 'executing', strategy: null }
+      )
+    } as unknown as ApiClient
+    render(<ObservabilityView api={current} runId="r1" />)
+    fireEvent.click(await screen.findByLabelText('Developer details'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Callbacks' }))
+    expect(await screen.findByRole('option', { name: 'LangGraph' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /CrewAI/ })).toBeNull()
+    expect(screen.queryByRole('option', { name: /ADK/ })).toBeNull()
   })
 })
 

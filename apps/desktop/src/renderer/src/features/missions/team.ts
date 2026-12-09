@@ -42,8 +42,10 @@ export const PERSONA_NAMES: Record<string, string> = {
   security: 'Security'
 }
 
-/** Infrastructure ids: their events belong to whoever is working at that moment. */
-const SHARED = new Set(['persona_crew', 'mission_runner', 'sandbox'])
+/** Infrastructure ids: their events belong to whoever is working at that moment. Workers are now
+ * agents named by their own id (backend_01, qa_acceptance_01) under mission_runner; persona_crew is
+ * the shared wrapper that runs recorded before D89 used, kept so those runs still read correctly. */
+const SHARED = new Set(['mission_runner', 'sandbox', 'persona_crew'])
 
 /** The persona behind an agent id: "backend_01" → backend, "qa_acceptance_01" → qa,
  * "review_calc_ui" → code-reviewer, "pm_scoping" → pm. Null for shared infrastructure. */
@@ -200,7 +202,7 @@ export function teamActivity(events: AgentEvent[], missionActive: boolean): Memb
 }
 
 /** Personas that build features end their stretch with a feature status, not with their
- * crew finishing (a crew finishes several times per feature). */
+ * agent finishing (an agent finishes several times per feature). */
 function isFeatureOwner(events: AgentEvent[], id: string): boolean {
   return events.some((e) => e.type === 'feature_status_changed' && e.payload.persona === id)
 }

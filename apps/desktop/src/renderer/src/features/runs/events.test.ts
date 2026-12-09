@@ -72,6 +72,12 @@ describe('describeEvent for monitoring events', () => {
       describeEvent({ ...base, type: 'agent_finished', payload: { agent: 'planner', framework: 'crewai', ok: true, duration_ms: 2500 } })
     ).toBe('planner [crewai] done in 2.5s')
     expect(
+      describeEvent({ ...base, type: 'callback_fired', payload: { framework: 'langgraph', hook: 'tool_end', agent: 'backend_01', detail: 'write_file ok' } })
+    ).toBe('langgraph tool_end (backend_01): write_file ok')
+    expect(
+      describeEvent({ ...base, type: 'agent_finished', payload: { agent: 'backend_01', framework: 'langgraph', ok: true, duration_ms: 2500 } })
+    ).toBe('backend_01 [langgraph] done in 2.5s')
+    expect(
       describeEvent({ ...base, type: 'schema_validated', payload: { agent: 'reviewer', schema_name: 'ReviewResult', status: 'repaired', errors: ['x'] } })
     ).toBe('reviewer → ReviewResult: repaired (1 error(s))')
   })

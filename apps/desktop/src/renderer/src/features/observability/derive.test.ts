@@ -4,7 +4,6 @@ import type { AgentEvent } from '../../generated/events'
 import {
   callbackEvents,
   callbackHook,
-  deriveA2AExchanges,
   deriveAgents,
   deriveClaimLog,
   deriveTopology,
@@ -127,33 +126,22 @@ describe('Blackboard and callbacks', () => {
   })
 })
 
-describe('deriveA2AExchanges', () => {
-  it('joins both sides of an exchange with its lifecycle and shared trace', () => {
+describe('a run with in-process LangGraph agents', () => {
+  it('shows a worker as one langgraph agent with its model and tool hooks, under mission_runner', () => {
     seq = 0
-    const msg = (side: 'client' | 'server', direction: 'sent' | 'received', task_state: string | null, extra: object = {}) =>
-      ev('a2a_message', {
-        side,
-        direction,
-        agent: side === 'client' ? 'orchestrator' : 'coder_crew',
-        peer: side === 'client' ? 'coder_crew' : 'orchestrator',
-        exchange_id: 'x1',
-        a2a_task_id: side === 'server' || direction === 'received' ? 'a2a-1' : null,
-        context_id: null,
-        task_state,
-        trace_id: 'trace-1',
-        duration_ms: null,
-        summary: null,
-        ...extra
-      }, 'coder_crew', 't1')
-    const [exchange, ...rest] = deriveA2AExchanges([
-      msg('client', 'sent', null),
-      msg('server', 'received', 'submitted'),
-      msg('server', 'sent', 'working'),
-      msg('server', 'sent', 'completed'),
-      msg('client', 'received', 'completed', { duration_ms: 4200, trace_id: null })
-    ])
-    expect(rest).toEqual([])
-    expect(exchange).toMatchObject({ crew: 'coder_crew', a2aTaskId: 'a2a-1', taskId: 't1', state: 'completed', durationMs: 4200, traceShared: true })
-    expect(exchange.steps.map((s) => s.state)).toEqual([null, 'submitted', 'working', 'completed', 'completed'])
+    const events = [
+      ev('agent_started', { agent: 'mission_runner', framework: 'langgraph', kind: 'graph', parent: null }),
+      ev('agent_started', { agent: 'backend_01', framework: 'langgraph', kind: 'agent', parent: 'mission_runner' }, 'backend_01'),
+      ev('callback_fired', { framework: 'langgraph', hook: 'model_start', agent: 'backend_01', detail: 'groq/m' }, 'backend_01'),
+      ev('callback_fired', { framework: 'langgraph', hook: 'model_end', agent: 'backend_01', detail: 'groq/m' }, 'backend_01'),
+      ev('callback_fired', { framework: 'langgraph', hook: 'tool_start', agent: 'backend_01', detail: 'write_file' }, 'backend_01'),
+      ev('callback_fired', { framework: 'langgraph', hook: 'tool_end', agent: 'backend_01', detail: 'write_file' }, 'backend_01'),
+      ev('agent_finished', { agent: 'backend_01', framework: 'langgraph', ok: true, duration_ms: 900 }, 'backend_01')
+    ]
+    const worker = deriveAgents(events).find((a) => a.name === 'backend_01')!
+    expect(worker).toMatchObject({ framework: 'langgraph', kind: 'agent', parent: 'mission_runner', callbacks: 4, invocations: 1, active: 0 })
+    const [root] = deriveTopology(events)
+    expect(root.children.map((c) => [c.name, c.kind, c.framework])).toEqual([['backend_01', 'agent', 'langgraph']])
+    expect(callbackEvents(events).map(callbackHook)).toEqual(['node_start', 'node_start', 'model_start', 'model_end', 'tool_start', 'tool_end', 'node_end'])
   })
 })

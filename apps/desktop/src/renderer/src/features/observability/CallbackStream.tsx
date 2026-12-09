@@ -8,14 +8,16 @@ import { FrameworkBadge } from './FrameworkBadge'
 
 const MAX_ROWS = 500
 
-/** Every LangGraph and CrewAI callback the TelemetryHub received, newest first (and ADK ones from
- * runs recorded before the move to LangGraph). */
+/** Every callback the TelemetryHub received, newest first: agent and node starts and ends plus the
+ * model and tool hooks of the LangGraph agents. Runs recorded earlier can also hold CrewAI or ADK
+ * callbacks; their filter options appear only when the run has some. */
 export function CallbackStream({ events }: { events: AgentEvent[] }) {
   const [framework, setFramework] = useState<Framework | 'all'>('all')
   const [hook, setHook] = useState('all')
   const [query, setQuery] = useState('')
 
   const all = useMemo(() => callbackEvents(events), [events])
+  const olderFrameworks = useMemo(() => new Set(all.map((e) => e.payload.framework)), [all])
   const hooks = useMemo(() => [...new Set(all.map(callbackHook))].sort(), [all])
   const counts = useMemo(() => {
     const c = new Map<string, number>()
@@ -42,8 +44,8 @@ export function CallbackStream({ events }: { events: AgentEvent[] }) {
           <select value={framework} onChange={(e) => setFramework(e.target.value as Framework | 'all')}>
             <option value="all">All</option>
             <option value="langgraph">LangGraph</option>
-            <option value="crewai">CrewAI</option>
-            <option value="adk">ADK (older runs)</option>
+            {olderFrameworks.has('crewai') && <option value="crewai">CrewAI (older runs)</option>}
+            {olderFrameworks.has('adk') && <option value="adk">ADK (older runs)</option>}
           </select>
         </label>
         <label>

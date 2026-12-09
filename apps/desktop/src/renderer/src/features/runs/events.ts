@@ -98,6 +98,7 @@ export function describeEvent(event: AgentEvent): string {
     }
     case 'guardrail_triggered':
       return `${event.payload.guardrail} ${event.payload.action}: ${event.payload.reason}`
+    // Only runs recorded before the agents moved in-process (D89) have these; kept so they still read.
     case 'a2a_message': {
       const p = event.payload
       return `${p.direction} ${p.direction === 'sent' ? 'to' : 'from'} ${p.peer}${p.task_state ? ` [${p.task_state}]` : ''}${p.summary ? `: ${p.summary}` : ''}`
