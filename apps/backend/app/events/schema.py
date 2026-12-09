@@ -13,7 +13,8 @@ that the Mission Control stream carries. v5 (P4) adds key_rotated, a pool key sw
 rate limit, quota or auth error. v6 (P4) adds budget_warning and escalated. v7 (P5) adds
 validator_started and validator_reported. v8 (P7) adds the request and response hashes to
 llm_call_completed (the audit trail). v9 (D88) adds the "langgraph" framework: Google ADK was
-replaced by LangGraph; "adk" stays valid for events recorded before. Any change needs agreement
+replaced by LangGraph; "adk" stays valid for events recorded before. v10 (D94) adds
+attempt_rejected, why an attempt at a feature was turned down. Any change needs agreement
 from all owners and bumps SCHEMA_VERSION.
 
 Payloads carry `stub: true` when the work they describe was not really performed (M2 worker
@@ -25,7 +26,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 Complexity = Literal["low", "medium", "high"]
 # "adk" and "crewai" are no longer written (D88, D89); runs recorded before stay readable.
@@ -77,6 +78,8 @@ class EventType(StrEnum):
     # v7: validators (P5)
     VALIDATOR_STARTED = "validator_started"
     VALIDATOR_REPORTED = "validator_reported"
+    # v10: why an attempt at a feature was rejected (D94)
+    ATTEMPT_REJECTED = "attempt_rejected"
 
 
 class Payload(BaseModel):
@@ -358,6 +361,19 @@ class ValidatorReported(Payload):
     blocking: int  # findings of severity major or critical
 
 
+class AttemptRejected(Payload):
+    """An attempt at a feature was turned down, and the feature goes back to pending. `detail`
+    is the short reason ("no files were changed", "the quick check failed", "provider outage");
+    `feedback` is what the next attempt is told (cut to 500 characters). An outage is not the
+    agent's fault, so it is not counted as an attempt (`counted` is False)."""
+
+    feature_id: str
+    attempt: int
+    detail: str
+    feedback: str | None = None
+    counted: bool = True
+
+
 PAYLOADS: dict[EventType, type[Payload]] = {
     EventType.RUN_CREATED: RunCreated,
     EventType.RUN_STATUS_CHANGED: RunStatusChanged,
@@ -399,4 +415,5 @@ PAYLOADS: dict[EventType, type[Payload]] = {
     EventType.ESCALATED: Escalated,
     EventType.VALIDATOR_STARTED: ValidatorStarted,
     EventType.VALIDATOR_REPORTED: ValidatorReported,
+    EventType.ATTEMPT_REJECTED: AttemptRejected,
 }

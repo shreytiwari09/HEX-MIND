@@ -5,7 +5,7 @@ import { contiguousSeq, describeEvent, isStub, mergeEvents } from './events'
 
 function statusEvent(seq: number, status = 'executing', stub = true): AgentEvent {
   return {
-    schema_version: 9,
+    schema_version: 10,
     event_id: `e${seq}`,
     run_id: 'r1',
     seq,
@@ -62,7 +62,7 @@ describe('describeEvent', () => {
 })
 
 describe('describeEvent for monitoring events', () => {
-  const base = { schema_version: 9 as const, event_id: 'e', run_id: 'r1', seq: 1, ts: '2026-10-23T10:00:00Z', agent_id: null, task_id: null }
+  const base = { schema_version: 10 as const, event_id: 'e', run_id: 'r1', seq: 1, ts: '2026-10-23T10:00:00Z', agent_id: null, task_id: null }
 
   it('describes callbacks, agents and schema checks', () => {
     expect(
@@ -80,5 +80,14 @@ describe('describeEvent for monitoring events', () => {
     expect(
       describeEvent({ ...base, type: 'schema_validated', payload: { agent: 'reviewer', schema_name: 'ReviewResult', status: 'repaired', errors: ['x'] } })
     ).toBe('reviewer → ReviewResult: repaired (1 error(s))')
+  })
+
+  it('says why an attempt was rejected, and that an outage was not counted', () => {
+    expect(
+      describeEvent({ ...base, type: 'attempt_rejected', payload: { feature_id: 'todo-api', attempt: 2, detail: 'the quick check failed', feedback: 'x', counted: true } })
+    ).toBe('todo-api: attempt 2 rejected: the quick check failed')
+    expect(
+      describeEvent({ ...base, type: 'attempt_rejected', payload: { feature_id: 'todo-api', attempt: 1, detail: 'provider outage', feedback: null, counted: false } })
+    ).toBe('todo-api: attempt 1 cut short, not counted: provider outage')
   })
 })

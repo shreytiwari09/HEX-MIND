@@ -37,6 +37,9 @@ export interface LlmTestResult {
 export interface HealthInfo {
   status: 'ok'
   version: string
+  /** When the backend process started (ISO, UTC). Older backends do not send these two. */
+  started_at?: string
+  uptime_s?: number
   db: 'ok' | 'unavailable'
   providers: Record<string, ProviderHealth>
 }
@@ -88,13 +91,20 @@ type Query = Record<string, string | undefined>
 
 export interface ApiClient {
   get<T>(path: string, query?: Query): Promise<T>
+  /** A text answer (a Markdown report) instead of JSON. */
+  getText(path: string): Promise<string>
   post<T>(path: string, body?: unknown): Promise<T>
   put<T>(path: string, body: unknown): Promise<T>
   delete<T = void>(path: string): Promise<T>
 }
 
 export function createApiClient(config: BackendConfig, fetchFn: typeof fetch = fetch): ApiClient {
-  async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  async function fetchResponse(
+    method: string,
+    path: string,
+    body?: unknown,
+    query?: Query
+  ): Promise<{ response: Response; text: string }> {
     const url = new URL(`/api${path}`, config.url)
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, value)
@@ -108,21 +118,38 @@ export function createApiClient(config: BackendConfig, fetchFn: typeof fetch = f
       headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     })
-    const text = await response.text()
+    return { response, text: await response.text() }
+  }
+
+  function failure(response: Response, data: unknown): ApiError {
+    const detail = (data as { detail?: unknown } | null)?.detail
+    return new ApiError(response.status, typeof detail === 'string' ? detail : `HTTP ${response.status}`, data)
+  }
+
+  async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+    const { response, text } = await fetchResponse(method, path, body, query)
     const data: unknown = text ? JSON.parse(text) : null
-    if (!response.ok) {
-      const detail = (data as { detail?: unknown } | null)?.detail
-      throw new ApiError(
-        response.status,
-        typeof detail === 'string' ? detail : `HTTP ${response.status}`,
-        data
-      )
-    }
+    if (!response.ok) throw failure(response, data)
     return data as T
+  }
+
+  async function requestText(path: string): Promise<string> {
+    const { response, text } = await fetchResponse('GET', path)
+    if (!response.ok) {
+      let data: unknown = null
+      try {
+        data = text ? JSON.parse(text) : null
+      } catch {
+        data = null
+      }
+      throw failure(response, data)
+    }
+    return text
   }
 
   return {
     get: (path, query) => request('GET', path, undefined, query),
+    getText: (path) => requestText(path),
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
     delete: (path) => request('DELETE', path)

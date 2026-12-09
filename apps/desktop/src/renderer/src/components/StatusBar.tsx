@@ -1,5 +1,6 @@
 import { Command as CommandIcon, ExternalLink, FolderGit2, Folder } from 'lucide-react'
 
+import { formatElapsed } from '../features/missions/progress'
 import { shortcutLabel } from '../features/palette/commands'
 import type { BackendStatus } from '../hooks/useBackendHealth'
 import type { Project } from '../lib/api'
@@ -26,6 +27,11 @@ export function StatusBar({ status, project, appUrl, onOpenPalette }: Props) {
       <span className="statusbar__item" data-state={status.kind}>
         <span className="statusbar__dot" aria-hidden="true" />
         {STATUS_TEXT[status.kind]}
+        {status.kind === 'connected' && status.health.uptime_s !== undefined && (
+          <span className="statusbar__muted" title="How long this backend has been running">
+            up {formatElapsed(status.health.uptime_s * 1000)}
+          </span>
+        )}
       </span>
       {project && (
         <span className="statusbar__item" title={project.workspace_path}>

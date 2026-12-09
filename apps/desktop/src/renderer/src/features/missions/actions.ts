@@ -9,6 +9,8 @@ export const postAction = (api: ApiClient, missionId: string, action: MissionAct
 export interface ApplyOptions {
   include_mission_files: boolean
   commit: boolean
+  /** Also write HEX-REPORT.md at the project root, in the same commit. */
+  add_report: boolean
 }
 
 export const applyMission = (api: ApiClient, missionId: string, options: ApplyOptions): Promise<Mission> =>

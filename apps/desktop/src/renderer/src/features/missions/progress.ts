@@ -124,6 +124,7 @@ export const MISSION_EVENT_TYPES: ReadonlySet<AgentEvent['type']> = new Set([
   'checkpoint_created',
   'need_raised',
   'need_answered',
+  'attempt_rejected',
   // Delegation: what the router did with this mission's model calls.
   'key_rotated',
   'provider_fallback',

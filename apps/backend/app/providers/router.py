@@ -44,7 +44,9 @@ def digests(request: LLMRequest, completion: "Completion | None") -> tuple[str, 
     they prove what a call was without keeping the text."""
     sent = request.model_dump_json(exclude_none=True)
     got = (
-        completion.model_dump_json(exclude={"input_tokens", "output_tokens", "est_cost_usd"})
+        completion.model_dump_json(
+            exclude={"input_tokens", "output_tokens", "cached_input_tokens", "est_cost_usd"}
+        )
         if completion is not None
         else None
     )
@@ -322,6 +324,7 @@ class ProviderRouter:
             tool_calls=completion.tool_calls if completion else [],
             input_tokens=completion.input_tokens if completion else None,
             output_tokens=completion.output_tokens if completion else None,
+            cached_input_tokens=completion.cached_input_tokens if completion else None,
             latency_ms=round((time.perf_counter() - started) * 1000),
             est_cost_usd=completion.est_cost_usd if completion else None,
             attempts=attempts,
@@ -375,6 +378,7 @@ class ProviderRouter:
                     model=result.model,
                     input_tokens=result.input_tokens,
                     output_tokens=result.output_tokens,
+                    cached_input_tokens=result.cached_input_tokens,
                     latency_ms=result.latency_ms,
                     est_cost_usd=result.est_cost_usd,
                     attempts=result.attempts,
@@ -383,6 +387,7 @@ class ProviderRouter:
                     connection_id=result.connection_id,
                     key_label=result.key_label,
                     persona_id=ctx.persona_id,
+                    agent_id=ctx.agent_id,
                     variant_id=ctx.variant_id,
                     request_sha256=request_sha256,
                     response_sha256=response_sha256,

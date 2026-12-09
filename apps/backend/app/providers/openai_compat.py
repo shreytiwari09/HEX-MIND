@@ -167,11 +167,14 @@ class OpenAICompatAdapter:
         usage = data.get("usage") or {}
         input_tokens = usage.get("prompt_tokens")
         output_tokens = usage.get("completion_tokens")
+        # prompt_tokens_details.cached_tokens, when the provider reports it (else unknown).
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
         return Completion(
             content=message.get("content") or "",
             tool_calls=[_from_openai_call(c) for c in message.get("tool_calls") or []],
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cached_input_tokens=cached if isinstance(cached, int) else None,
             est_cost_usd=self._pricing.cost(
                 self._pricing_name, self.model, input_tokens, output_tokens
             ),

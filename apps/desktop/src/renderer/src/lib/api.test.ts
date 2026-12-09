@@ -47,4 +47,15 @@ describe('createApiClient', () => {
     const api = createApiClient(config, respond(500))
     await expect(api.get('/x')).rejects.toMatchObject({ status: 500, message: 'HTTP 500' })
   })
+
+  it('reads a text answer with the token, and still reports a JSON error body', async () => {
+    const markdown = vi.fn<typeof fetch>().mockResolvedValue(new Response('# Report\n', { status: 200 }))
+    await expect(createApiClient(config, markdown).getText('/missions/m1/report.md')).resolves.toBe('# Report\n')
+    const [url, init] = markdown.mock.calls[0]
+    expect(String(url)).toBe('http://127.0.0.1:8765/api/missions/m1/report.md')
+    expect(init?.headers).toEqual({ Authorization: 'Bearer secret-token-123456' })
+
+    const missing = createApiClient(config, respond(404, { detail: 'mission not found' }))
+    await expect(missing.getText('/missions/x/report.md')).rejects.toMatchObject({ status: 404, message: 'mission not found' })
+  })
 })

@@ -472,14 +472,21 @@ async def warn_if_near(
 
 
 async def settle_cancelled(services: "Services", mission_id: uuid.UUID) -> None:
-    """Close the mission's run after a stop (idempotent)."""
+    """Close the mission's run after a stop (idempotent), then tell the chat its report is
+    ready."""
+    if await _close_cancelled(services, mission_id):
+        await chat_updates.post_report_ready(services, mission_id)
+
+
+async def _close_cancelled(services: "Services", mission_id: uuid.UUID) -> bool:
+    """Close the run of a stopped mission; False when there was nothing to do."""
     async with services.sessionmaker.begin() as session:
         mission = await session.get(Mission, mission_id)
         run = await session.get(Run, mission.run_id) if mission else None
         if mission is None or run is None or mission.status != "cancelled":
-            return
+            return False
         if run.status == "cancelled":
-            return
+            return False
         previous, run.status, run.finished_at = run.status, "cancelled", datetime.now(UTC)
         await append_event(
             session,
@@ -490,6 +497,7 @@ async def settle_cancelled(services: "Services", mission_id: uuid.UUID) -> None:
         await append_event(
             session, run.id, EventType.RUN_CANCELLED, payload={"reason": "stopped by the user"}
         )
+    return True
 
 
 async def answer_need(

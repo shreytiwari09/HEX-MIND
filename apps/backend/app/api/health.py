@@ -1,11 +1,12 @@
 import asyncio
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app import __version__
+from app import __version__, uptime
 from app.api.deps import ProviderRouterDep
 from app.providers.base import ProviderHealth
 
@@ -15,6 +16,8 @@ router = APIRouter()
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     version: str
+    started_at: datetime  # when this backend process started (UTC)
+    uptime_s: float
     db: Literal["ok", "unavailable"]
     providers: dict[str, ProviderHealth]
 
@@ -35,6 +38,8 @@ async def health(request: Request, providers: ProviderRouterDep) -> HealthRespon
     return HealthResponse(
         status="ok",
         version=__version__,
+        started_at=uptime.STARTED_AT,
+        uptime_s=uptime.uptime_s(),
         db="ok" if db_ok else "unavailable",
         providers=provider_health,
     )

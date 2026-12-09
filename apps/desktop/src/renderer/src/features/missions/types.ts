@@ -270,3 +270,148 @@ export interface ResearchNotes {
   findings: ResearchFinding[]
   credits: number | null
 }
+
+// ---------- The mission report (PRD D94; mirrors apps/backend/app/reports/mission_report.py) ----------
+// A null number was not recorded and is shown as "unknown". Money is an exact decimal string.
+
+export interface ReportSummary {
+  mission_id: string
+  title: string
+  idea: string
+  status: string
+  models_used: string[]
+  created_at: string
+  started_at: string | null
+  started_at_source: 'recorded' | 'first_running_event' | 'first_event' | 'none'
+  finished_at: string | null
+  wall_s: number | null
+  waiting_s: number | null
+  waiting_open: number
+  paused_s: number | null
+  active_s: number | null
+  backend_started_at: string
+  backend_uptime_s: number
+  backend_restarts: number | null
+  notes: string[]
+}
+
+export interface ReportTotals {
+  calls: number
+  errors: number
+  tokens_in: number | null
+  tokens_cached: number | null
+  tokens_out: number | null
+  cost_usd: string
+  /** Successful calls with no known price: their cost is not in `cost_usd`. */
+  unpriced_calls: number
+  replayed: number
+}
+
+export interface ReportAgent {
+  agent: string
+  persona: string | null
+  source: 'agent' | 'calls' | 'grouped'
+  runs: number
+  finished_runs: number
+  time_s: number | null
+  calls: number
+  tokens_in: number | null
+  tokens_cached: number | null
+  tokens_out: number | null
+  cost_usd: string
+  priced_calls: number
+  unpriced_calls: number
+  files_changed: string[]
+  tools: Record<string, number>
+  skills_loaded: string[]
+}
+
+export interface ReportCheck {
+  name: string
+  exit_code: number | null
+  duration_ms: number | null
+}
+
+export interface ReportRejection {
+  attempt: number
+  detail: string
+  feedback: string | null
+  counted: boolean
+}
+
+export interface ReportFeature {
+  key: string
+  title: string
+  milestone: string
+  persona: string
+  outcome: string
+  attempts: number
+  elapsed_s: number | null
+  checks: ReportCheck[]
+  rejected: ReportRejection[]
+}
+
+export interface ReportValidator {
+  validator: string
+  round: number
+  verdict: string
+  findings: number
+  blocking: number
+}
+
+export interface ReportMilestone {
+  key: string
+  title: string
+  status: string
+  validators: string[]
+  rounds: number
+  reports: ReportValidator[]
+  answers: string[]
+}
+
+export interface ReportModel {
+  provider: string
+  model: string
+  calls: number
+  errors: number
+  tokens_in: number | null
+  tokens_cached: number | null
+  tokens_out: number | null
+  cost_usd: string
+  priced_calls: number
+  unpriced_calls: number
+  median_latency_ms: number | null
+  fallbacks: number
+  replayed: number
+}
+
+export interface ReportProcess {
+  escalations: number
+  provider_fallbacks: number
+  key_rotations: number
+  guardrail_triggers: number
+  budget_warnings: string[]
+  rejected_attempts: number
+  provider_outages: number
+  needs_raised: Record<string, number>
+}
+
+export interface MissionReport {
+  generated_at: string
+  summary: ReportSummary
+  totals: ReportTotals
+  agents: ReportAgent[]
+  features: ReportFeature[]
+  milestones: ReportMilestone[]
+  models: ReportModel[]
+  process: ReportProcess
+  changes: {
+    source: string
+    files: { path: string; change_type: string | null }[]
+    mission_files_hidden: number
+    checkpoints: { commit: string; label: string; created_at: string }[]
+    apply_state: string | null
+    apply_commit: string | null
+    apply_files: number | null
+  }
+}

@@ -135,6 +135,10 @@ export function describeEvent(event: AgentEvent): string {
       const p = event.payload
       return `${p.persona}, attempt ${p.attempt}: escalated to ${p.model} on ${p.connection} (${p.reason})`
     }
+    case 'attempt_rejected': {
+      const p = event.payload
+      return `${p.feature_id}: attempt ${p.attempt} ${p.counted ? 'rejected' : 'cut short, not counted'}: ${p.detail}`
+    }
     case 'validator_started':
       return `${event.payload.validator} is checking ${event.payload.milestone_id} (round ${event.payload.round})`
     case 'validator_reported': {

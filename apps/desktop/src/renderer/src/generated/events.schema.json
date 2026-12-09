@@ -135,7 +135,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -239,7 +239,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -342,7 +342,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -380,6 +380,110 @@
         "payload"
       ],
       "title": "AgentStartedEvent",
+      "type": "object"
+    },
+    "AttemptRejected": {
+      "additionalProperties": false,
+      "description": "An attempt at a feature was turned down, and the feature goes back to pending. `detail`\nis the short reason (\"no files were changed\", \"the quick check failed\", \"provider outage\");\n`feedback` is what the next attempt is told (cut to 500 characters). An outage is not the\nagent's fault, so it is not counted as an attempt (`counted` is False).",
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "counted": {
+          "default": true,
+          "type": "boolean"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "feature_id": {
+          "type": "string"
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "feature_id",
+        "attempt",
+        "detail",
+        "feedback",
+        "counted"
+      ],
+      "title": "AttemptRejected",
+      "type": "object"
+    },
+    "AttemptRejectedEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AttemptRejected"
+        },
+        "run_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 10,
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "type": {
+          "const": "attempt_rejected",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "run_id",
+        "seq",
+        "ts",
+        "agent_id",
+        "task_id",
+        "type",
+        "payload"
+      ],
+      "title": "AttemptRejectedEvent",
       "type": "object"
     },
     "BudgetWarning": {
@@ -433,7 +537,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -537,7 +641,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -637,7 +741,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -715,7 +819,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -809,7 +913,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -890,7 +994,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -989,7 +1093,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1095,7 +1199,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1186,7 +1290,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1291,7 +1395,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1382,7 +1486,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1563,7 +1667,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1628,7 +1732,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1714,7 +1818,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1816,7 +1920,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -1898,7 +2002,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2003,7 +2107,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2085,7 +2189,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2171,7 +2275,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2259,7 +2363,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2337,7 +2441,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2459,7 +2563,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2545,7 +2649,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2636,7 +2740,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2738,7 +2842,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2816,7 +2920,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -2911,7 +3015,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3010,7 +3114,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3088,7 +3192,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3166,7 +3270,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3252,7 +3356,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3363,7 +3467,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3441,7 +3545,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3519,7 +3623,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3614,7 +3718,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3717,7 +3821,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3803,7 +3907,7 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 9,
+          "const": 10,
           "type": "integer"
         },
         "seq": {
@@ -3844,12 +3948,13 @@
       "type": "object"
     }
   },
-  "description": "H.E.X Mind agent event, schema version 9.",
+  "description": "H.E.X Mind agent event, schema version 10.",
   "discriminator": {
     "mapping": {
       "a2a_message": "#/$defs/A2AMessageEvent",
       "agent_finished": "#/$defs/AgentFinishedEvent",
       "agent_started": "#/$defs/AgentStartedEvent",
+      "attempt_rejected": "#/$defs/AttemptRejectedEvent",
       "budget_warning": "#/$defs/BudgetWarningEvent",
       "callback_fired": "#/$defs/CallbackFiredEvent",
       "check_completed": "#/$defs/CheckCompletedEvent",
@@ -4010,6 +4115,9 @@
     },
     {
       "$ref": "#/$defs/ValidatorReportedEvent"
+    },
+    {
+      "$ref": "#/$defs/AttemptRejectedEvent"
     }
   ],
   "title": "AgentEvent"

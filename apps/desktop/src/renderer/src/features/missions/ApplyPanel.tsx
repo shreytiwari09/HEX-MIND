@@ -23,6 +23,7 @@ export function ApplyPanel({ api, mission, onChanged }: Props) {
   const [diff, setDiff] = useState<MissionDiff | null>(null)
   const [includeMissionFiles, setIncludeMissionFiles] = useState(true)
   const [commit, setCommit] = useState(true)
+  const [addReport, setAddReport] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ErrorText | null>(null)
 
@@ -85,7 +86,11 @@ export function ApplyPanel({ api, mission, onChanged }: Props) {
             disabled={busy}
             onClick={() =>
               void run(() =>
-                applyMission(api, mission.id, { include_mission_files: includeMissionFiles, commit })
+                applyMission(api, mission.id, {
+                  include_mission_files: includeMissionFiles,
+                  commit,
+                  add_report: addReport
+                })
               )
             }
           >
@@ -127,6 +132,10 @@ export function ApplyPanel({ api, mission, onChanged }: Props) {
           <label>
             <input type="checkbox" checked={commit} onChange={(event) => setCommit(event.target.checked)} />
             Save as a commit on my current branch
+          </label>
+          <label>
+            <input type="checkbox" checked={addReport} onChange={(event) => setAddReport(event.target.checked)} />
+            Add the report to the project (HEX-REPORT.md)
           </label>
         </div>
       )}

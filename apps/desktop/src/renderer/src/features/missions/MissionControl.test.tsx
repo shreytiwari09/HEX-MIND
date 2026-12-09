@@ -36,13 +36,31 @@ function makeView(extra: Partial<MissionView> = {}): MissionView & { adopt: Retu
   } as MissionView & { adopt: ReturnType<typeof vi.fn> }
 }
 
-const base = { schema_version: 9 as const, event_id: 'e', run_id: 'r1', ts: '2026-11-19T10:00:00Z', agent_id: null, task_id: null }
+const base = { schema_version: 10 as const, event_id: 'e', run_id: 'r1', ts: '2026-11-19T10:00:00Z', agent_id: null, task_id: null }
 
 beforeEach(() => {
   vi.stubGlobal('confirm', vi.fn(() => true))
   window.confirm = vi.fn(() => true)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('MissionScreen: the Report tab', () => {
+  it('opens the report on demand and goes back to the mission', async () => {
+    const api = makeApi({ '/missions/m1/report': new Error('HTTP 500') })
+    render(<MissionScreen api={api} view={makeView()} />)
+    expect(screen.getByRole('tab', { name: 'Mission' })).toHaveAttribute('aria-selected', 'true')
+    expect(api.get).not.toHaveBeenCalledWith('/missions/m1/report')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Report' }))
+
+    expect(screen.getByRole('tab', { name: 'Report' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText(/Could not load the report: HTTP 500/)).toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/missions/m1/report')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Mission' }))
+    expect(screen.queryByText(/Could not load the report/)).toBeNull()
+  })
+})
 
 describe('MissionScreen: a running mission', () => {
   it('shows real progress, the active feature, spend against budget, and only the controls that apply', () => {
@@ -241,8 +259,26 @@ describe('finishing a mission', () => {
     fireEvent.click(screen.getByLabelText(/Include the mission/))
     fireEvent.click(screen.getByRole('button', { name: 'Apply to my project' }))
 
-    expect(api.post).toHaveBeenCalledWith('/missions/m1/apply', { include_mission_files: false, commit: true })
+    expect(api.post).toHaveBeenCalledWith('/missions/m1/apply', {
+      include_mission_files: false,
+      commit: true,
+      add_report: false
+    })
     await waitFor(() => expect(view.adopt).toHaveBeenCalledWith(applied))
+  })
+
+  it('adds the report to the project only when asked', async () => {
+    const api = makeApi({ '/missions/m1/apply': mission({ status: 'applied' }) })
+    render(<MissionScreen api={api} view={makeView({ mission: done() })} />)
+
+    fireEvent.click(screen.getByLabelText(/Add the report to the project/))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to my project' }))
+
+    expect(api.post).toHaveBeenCalledWith('/missions/m1/apply', {
+      include_mission_files: true,
+      commit: true,
+      add_report: true
+    })
   })
 
   it('names the files when your own edits block the apply', async () => {

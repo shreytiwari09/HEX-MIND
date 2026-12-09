@@ -35,7 +35,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from typing_extensions import TypedDict
 
-from app.missions import service
+from app.missions import chat_updates, service
 from app.missions.runner import (
     FEATURE_STEP_LIMIT,
     Attempt,
@@ -274,8 +274,10 @@ async def execute_mission(services: Services, mission_id: uuid.UUID) -> None:
             await runner.fail(str(exc))
         else:
             async with services.sessionmaker.begin() as session:
-                await service.set_status(
+                moved = await service.set_status(
                     session, mission_id, "failed", only_from=service.OPEN_STATES
                 )
+            if moved:
+                await chat_updates.post_report_ready(services, mission_id)
     finally:
         await runner.close()

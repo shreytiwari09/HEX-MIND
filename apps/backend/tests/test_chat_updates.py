@@ -63,7 +63,8 @@ async def test_a_mission_posts_its_progress_in_its_own_conversation(
         "✅ **Todo model** is done: its tests passed in the sandbox."
     )
     assert "✅ **Filter helper** is done: its tests passed in the sandbox." in texts
-    assert texts[-1].startswith("🎉 **Mission complete:**")
+    assert texts[-2].startswith("🎉 **Mission complete:**")
+    assert texts[-1].startswith("Report ready: wall time ")  # D94: the totals follow
     for message in await messages_of(app, "Todo app"):
         assert message.role == "assistant" and message.meta["kind"] == "mission_update"
 

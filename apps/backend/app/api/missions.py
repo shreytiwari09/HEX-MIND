@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -31,6 +31,12 @@ from app.events.schema import EventType
 from app.missions import lifecycle, service
 from app.missions.apply import Refused
 from app.missions.models import Coordination, MissionPlan
+from app.reports.mission_report import (
+    MissionReport,
+    ReportNotFound,
+    build_report,
+    render_markdown,
+)
 
 router = APIRouter(prefix="/missions", tags=["missions"])
 needs_router = APIRouter(prefix="/needs", tags=["needs"])
@@ -343,6 +349,7 @@ class ApplyRequest(BaseModel):
     # None: follow the server setting (the `.hex/` mission files are applied by default).
     include_mission_files: bool | None = None
     commit: bool = True  # record the result as a commit on the user's current branch
+    add_report: bool = False  # also write HEX-REPORT.md at the project root, in the same commit
 
 
 @router.post("/{mission_id}/apply", response_model=MissionOut)
@@ -363,6 +370,7 @@ async def apply_mission(
             mission_id,
             include_mission_files=body.include_mission_files,
             commit=body.commit,
+            add_report=body.add_report,
         )
     except Refused as exc:
         raise _refuse(exc) from None
@@ -669,3 +677,31 @@ async def mission_validation(
         )
         for r in rows
     ]
+
+
+# ---------- the report (PRD D94) ----------
+
+
+async def _report(session: SessionDep, mission_id: uuid.UUID) -> MissionReport:
+    try:
+        return await build_report(session, mission_id)
+    except ReportNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "mission not found") from None
+
+
+@router.get("/{mission_id}/report", response_model=MissionReport)
+async def mission_report(mission_id: uuid.UUID, session: SessionDep) -> MissionReport:
+    """What the mission did, how long it took and what it cost, from recorded data only."""
+    return await _report(session, mission_id)
+
+
+@router.get("/{mission_id}/report.md")
+async def mission_report_markdown(mission_id: uuid.UUID, session: SessionDep) -> Response:
+    """The same report as a Markdown file."""
+    report = await _report(session, mission_id)
+    short = str(mission_id).replace("-", "")[:8]
+    return Response(
+        render_markdown(report),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="hex-report-{short}.md"'},
+    )

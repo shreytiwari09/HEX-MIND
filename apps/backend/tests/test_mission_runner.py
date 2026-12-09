@@ -198,6 +198,8 @@ async def test_a_two_milestone_mission_runs_end_to_end(
 
     row, features, run = await load(app, mission["id"])
     assert row.status == "completed" and row.finished_at is not None
+    # D94: the start time is written when the mission first runs.
+    assert row.started_at is not None and row.started_at <= row.finished_at
     assert run.status == "completed"
     assert [(f.status, f.attempts) for f in features.values()] == [("done", 1), ("done", 1)]
     worktree = Path(run.worktree_path or "")
@@ -246,6 +248,13 @@ async def test_a_two_milestone_mission_runs_end_to_end(
     types = [e.type for e in events]
     assert types.count("check_completed") == 2 and types.count("run_completed") == 1
     assert "run_failed" not in types
+    assert "attempt_rejected" not in types  # both features were accepted first time
+    # D94: each model call says which agent made it (the name the run's events use).
+    async with app.state.sessionmaker() as session:
+        agents = set(
+            await session.scalars(select(LLMCall.agent_id).where(LLMCall.run_id == run.id))
+        )
+    assert {"backend_01", "frontend_01"} <= agents
 
 
 async def test_a_failed_check_is_retried_with_the_exact_findings(
@@ -278,11 +287,15 @@ async def test_a_failed_check_is_retried_with_the_exact_findings(
 
 
 @pytest.mark.parametrize(
-    ("written", "finding"),
+    ("written", "finding", "detail"),
     [
-        ([], "did not change any files"),
-        ([("src/todos.js", TODOS_JS)], "ran NO tests"),
-        ([("src/todos.js", TODOS_JS), ("src/todos.test.js", FAILING_TEST)], "FAILED"),
+        ([], "did not change any files", "no files were changed"),
+        ([("src/todos.js", TODOS_JS)], "ran NO tests", "the quick check failed"),
+        (
+            [("src/todos.js", TODOS_JS), ("src/todos.test.js", FAILING_TEST)],
+            "FAILED",
+            "the quick check failed",
+        ),
     ],
 )
 async def test_unaccepted_work_ends_in_needs_you_with_the_evidence_then_skip_continues(
@@ -291,6 +304,7 @@ async def test_unaccepted_work_ends_in_needs_you_with_the_evidence_then_skip_con
     repo: Path,
     written: list[tuple[str, str]],
     finding: str,
+    detail: str,
 ) -> None:
     script = Script({("Todo model", 0): written, ("Filter helper", 0): GOOD["Filter helper"]})
     use_adapter(app, ScriptedAdapter(script))
@@ -309,6 +323,15 @@ async def test_unaccepted_work_ends_in_needs_you_with_the_evidence_then_skip_con
     assert need.evidence["attempts"] == 3 and finding in need.evidence["last_findings"]
     assert len(script.prompts["Todo model"]) == 3  # the first try and two retries
     worktree = Path(run.worktree_path or "")
+    # D94: every rejection is in the log with its reason (before, the database could not tell).
+    async with app.state.sessionmaker() as session:
+        events = await list_events(session, run.id)
+    rejected = [e.payload for e in events if e.type == "attempt_rejected"]
+    assert [(r["feature_id"], r["attempt"], r["detail"], r["counted"]) for r in rejected] == [
+        ("todo-model", n, detail, True) for n in (1, 2, 3)
+    ]
+    assert all(finding in r["feedback"] for r in rejected)
+    assert all(len(r["feedback"]) <= 500 for r in rejected)
 
     # Skipping drops the unaccepted work and the mission carries on.
     response = await client.post(f"/api/needs/{need.id}/answer", json={"action": "skip"})
@@ -345,6 +368,13 @@ async def test_a_provider_outage_is_not_an_attempt(
     [need] = await needs(app, mission["id"])
     assert need.kind == "provider_unavailable" and need.options == ["retry", "stop"]
     assert "did not count as an attempt" in need.summary
+    _, _, run = await load(app, mission["id"])
+    async with app.state.sessionmaker() as session:
+        events = await list_events(session, run.id)
+    [outage] = [e.payload for e in events if e.type == "attempt_rejected"]
+    assert outage["detail"] == "provider outage" and outage["counted"] is False
+    assert outage["feature_id"] == "todo-model" and outage["attempt"] == 1
+    assert "model unavailable" in outage["feedback"]
 
     use_adapter(app, ScriptedAdapter(Script()))  # the provider is back
     await client.post(f"/api/needs/{need.id}/answer", json={"action": "retry"})

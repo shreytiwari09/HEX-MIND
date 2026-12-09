@@ -49,6 +49,8 @@ class Completion(BaseModel):
     tool_calls: list[ToolCall] = Field(default_factory=list)
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # Part of `input_tokens` served from the provider's prompt cache; None when not reported.
+    cached_input_tokens: int | None = None
     # Provider API charge; local inference has no API charge (not the same as zero total cost).
     est_cost_usd: Decimal | None = None
 
@@ -63,6 +65,7 @@ class LLMResult(BaseModel):
     latency_ms: int
     est_cost_usd: Decimal | None
     attempts: int
+    cached_input_tokens: int | None = None
     fallback_from: str | None = None
     error: str | None = None
     # Which connection and pool key served a routed call (labels only).

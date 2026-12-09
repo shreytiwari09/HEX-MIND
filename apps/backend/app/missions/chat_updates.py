@@ -7,6 +7,7 @@ PM questions in the same conversation. When a mission completes and the project 
 started from the mission's files and its link is posted there.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,8 @@ from app.db.models import Conversation, Message, Mission
 
 if TYPE_CHECKING:
     from app.orchestration.services import Services
+
+logger = logging.getLogger(__name__)
 
 TITLE_PREFIX = "Mission: "
 
@@ -139,3 +142,25 @@ async def run_after_mission(services: "Services", mission_id: uuid.UUID, folder:
         mission = await session.get(Mission, mission_id)
         if mission is not None:
             await post(session, mission, text, meta)
+
+
+async def post_report_ready(services: "Services", mission_id: uuid.UUID) -> None:
+    """Tell the chat the mission's report is ready, with its main totals. Called after a mission
+    completes, fails or is stopped, with no session open. Never raises: if the report cannot be
+    built the message is posted without totals."""
+    from app.reports.mission_report import build_report, totals_text
+
+    totals: str | None = None
+    try:
+        async with services.sessionmaker() as session:
+            totals = totals_text(await build_report(session, mission_id))
+    except Exception:
+        logger.exception("could not build the report of mission %s", mission_id)
+    try:
+        async with services.sessionmaker.begin() as session:
+            mission = await session.get(Mission, mission_id)
+            if mission is not None:
+                text = "Report ready: " + (totals or "open the Report tab for the details.")
+                await post(session, mission, text, {"report": True, "status": mission.status})
+    except Exception:
+        logger.exception("could not post the report message of mission %s", mission_id)

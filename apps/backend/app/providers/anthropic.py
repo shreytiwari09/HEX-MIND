@@ -179,11 +179,14 @@ class AnthropicAdapter:
             for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
         )
         output_tokens = usage.get("output_tokens")
+        # Reported by the API as cache_read_input_tokens; absent means it did not say.
+        cached = usage.get("cache_read_input_tokens")
         return Completion(
             content=text,
             tool_calls=calls,
             input_tokens=input_tokens if usage else None,
             output_tokens=output_tokens,
+            cached_input_tokens=cached if isinstance(cached, int) else None,
             est_cost_usd=self._pricing.cost(
                 self._pricing_name, self.model, input_tokens, output_tokens
             ),

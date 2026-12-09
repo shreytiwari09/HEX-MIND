@@ -302,6 +302,9 @@ class LLMCall(Base):
     key_label: Mapped[str | None] = mapped_column(String(64))
     # Which persona the call was made for (persona workers only), to budget and report per persona.
     persona_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    # Which agent made the call (the name in the run's agent events, e.g. "frontend_01"), so a
+    # report can say what each agent used. Null for calls made before this was recorded.
+    agent_id: Mapped[str | None] = mapped_column(String(64))
     # The prompt variant the call ran under (PRD §11.5, E5), for comparing configurations.
     variant_id: Mapped[str | None] = mapped_column(String(32), index=True)
     # sha256 of exactly what was sent and what came back (the audit trail, PRD §14.2): proves
@@ -310,6 +313,9 @@ class LLMCall(Base):
     response_sha256: Mapped[str | None] = mapped_column(String(64))
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
+    # How many of the input tokens the provider served from its prompt cache (part of
+    # `input_tokens`). Null: the provider did not say, which is not the same as none.
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
     est_cost_usd: Mapped[Decimal | None] = mapped_column(Money())
     attempts: Mapped[int] = mapped_column(Integer, default=1)

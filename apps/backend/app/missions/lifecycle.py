@@ -25,8 +25,10 @@ from app.missions import apply as applying
 from app.missions import service
 from app.missions.apply import Refused
 from app.orchestration.services import Services
+from app.reports.mission_report import ReportNotFound, report_markdown
 from app.workspace import git
 
+REPORT_FILE = "HEX-REPORT.md"  # where "Add the report to the project" writes it
 REVIEWABLE = ("completed", "kept")
 DISCARDABLE = (
     "awaiting_approval",
@@ -132,12 +134,21 @@ async def apply_mission(
     *,
     include_mission_files: bool | None = None,
     commit: bool = True,
+    add_report: bool = False,
 ) -> None:
     include = (
         services.settings.apply_mission_files
         if include_mission_files is None
         else include_mission_files
     )
+    # Built before the transaction below: it holds the database's write lock while git works.
+    extra_files: dict[str, bytes] | None = None
+    if add_report:
+        try:
+            text = await report_markdown(services.sessionmaker, mission_id)
+        except ReportNotFound:
+            raise Refused("mission not found", 404) from None
+        extra_files = {REPORT_FILE: text.encode("utf-8")}
     # The row lock makes a double click safe: the second request waits, then sees "applied".
     async with services.sessionmaker.begin() as session:
         ctx = await _load(session, mission_id)
@@ -163,6 +174,7 @@ async def apply_mission(
                 include_mission_files=include,
                 commit=commit,
                 message=f"H.E.X Mind: {ctx.mission.title}",
+                extra_files=extra_files,
             )
         finally:
             if temporary is not None:

@@ -114,11 +114,17 @@ def apply_changes(
     include_mission_files: bool,
     commit: bool,
     message: str,
+    extra_files: dict[str, bytes] | None = None,
 ) -> dict[str, Any]:
-    """Write the mission's changes into the workspace. Returns the apply record."""
+    """Write the mission's changes into the workspace. Returns the apply record. `extra_files`
+    (path -> content) are written in the same step and commit: the mission report, when the user
+    asked for it. They do not count as changes by the mission."""
     changes = collect_changes(worktree, base, include_mission_files=include_mission_files)
     if not changes:
         raise Refused("the mission changed no files, so there is nothing to apply")
+    for path, data in (extra_files or {}).items():
+        known = git.file_bytes(workspace, base, path) is not None
+        changes.append(Change(path, "modified" if known else "added", data))
     stale = stale_paths(workspace, base, changes)
     if stale:
         raise Refused(

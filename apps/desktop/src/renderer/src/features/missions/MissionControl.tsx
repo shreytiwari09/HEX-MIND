@@ -9,6 +9,7 @@ import { ApplyPanel } from './ApplyPanel'
 import { Checkpoints } from './Checkpoints'
 import { CostsPanel } from './CostsPanel'
 import { ProvenancePanel } from './ProvenancePanel'
+import { ReportPanel } from './ReportPanel'
 import { ActivityFeed, TeamRoster } from './TeamRoster'
 import { ValidationPanel } from './ValidationPanel'
 import { FeatureTree } from './FeatureTree'
@@ -66,6 +67,7 @@ export function MissionScreen({
   const { mission, events, needs, checkpoints, connection, error } = view
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<'mission' | 'report'>('mission')
   const now = useNow(mission?.status === 'running')
 
   if (!mission) {
@@ -203,7 +205,32 @@ export function MissionScreen({
 
       <TeamRoster events={events} active={mission.status === 'running'} />
 
-      <div className="mission__body">
+      <div className="tabs mission__tabs" role="tablist" aria-label="Mission views">
+        {(['mission', 'report'] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            className="tabs__tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {id === 'mission' ? 'Mission' : 'Report'}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'report' && (
+        <section role="tabpanel" aria-label="Report">
+          <ReportPanel
+            api={api}
+            missionId={mission.id}
+            refreshKey={`${mission.status}:${events.filter(isMissionEvent).length}:${mission.spent_usd}`}
+          />
+        </section>
+      )}
+
+      <div className="mission__body" hidden={tab !== 'mission'}>
         <div className="mission__main">
           <ActiveFeatureCard mission={mission} active={active} />
           <LiveOutput view={view} />

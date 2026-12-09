@@ -36,7 +36,7 @@ from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from typing_extensions import TypedDict
 
 from app.agents import variants
@@ -111,6 +111,7 @@ DEPENDENCY_FILES = (
 # Validators find problems, the builder fixes them, validators look again: at most this often.
 MAX_VALIDATION_ROUNDS = 2
 OUTPUT_IN_HANDOFF = 1500
+REJECTION_FEEDBACK_CHARS = 500  # how much of a rejection's feedback its event keeps
 # LangGraph stops a graph after 25 steps unless told otherwise; a mission takes a step per node
 # it visits, so both graphs below are given limits worked out from their size.
 FEATURE_STEP_LIMIT = 3 * MAX_ATTEMPTS + 10  # gate, attempt and decide for each attempt, plus slack
@@ -283,9 +284,19 @@ class MissionRunner:
         )
         await run_in_threadpool(self.mcp.start)
         await set_status(self.services, self.run_id, "running")
+        await self._mark_started()
         await self._announce_variant()
         await self._back_to_last_checkpoint()
         return [str(m) for m in await self.milestone_ids()]
+
+    async def _mark_started(self) -> None:
+        """Note when the mission first began running (a resumed mission keeps its first time)."""
+        async with self.services.sessionmaker.begin() as session:
+            await session.execute(
+                update(Mission)
+                .where(Mission.id == self.mission_id, Mission.started_at.is_(None))
+                .values(started_at=datetime.now(UTC))
+            )
 
     async def step_limit(self) -> int:
         """How many graph steps this mission can take at most, from the size of its plan, for
@@ -471,7 +482,7 @@ class MissionRunner:
         except WorkerFailed as exc:
             message = str(exc)
             if exc.provider_outage:
-                await self._reset_feature(key)
+                await self._reset_feature(key, message[:500])
                 return Attempt("outage", detail=message[:500])
             return await self._rejected(
                 key, f"The previous attempt failed: {message[:600]}", message[:500]
@@ -607,15 +618,39 @@ class MissionRunner:
             assert mission is not None
             row.attempts += 1
             await service.set_feature(session, mission, row, "pending")
+            # Said in the log, so the reason is not lost: the report and Mission Control show it.
+            await append_event(
+                session,
+                self.run_id,
+                EventType.ATTEMPT_REJECTED,
+                payload={
+                    "feature_id": key,
+                    "attempt": row.attempts,
+                    "detail": detail[:500],
+                    "feedback": feedback[:REJECTION_FEEDBACK_CHARS],
+                    "counted": True,
+                },
+            )
         return Attempt("rejected", feedback=feedback, detail=detail)
 
-    async def _reset_feature(self, key: str) -> None:
-        """An outage is not the agent's fault: no attempt is counted."""
+    async def _reset_feature(self, key: str, error: str) -> None:
+        """An outage is not the agent's fault: no attempt is counted (the event says so)."""
         async with self.services.sessionmaker.begin() as session:
             mission = await session.get(Mission, self.mission_id)
             assert mission is not None
-            await service.set_feature(
-                session, mission, await self._feature(session, key), "pending"
+            row = await self._feature(session, key)
+            await service.set_feature(session, mission, row, "pending")
+            await append_event(
+                session,
+                self.run_id,
+                EventType.ATTEMPT_REJECTED,
+                payload={
+                    "feature_id": key,
+                    "attempt": row.attempts + 1,  # the one that was cut short
+                    "detail": "provider outage",
+                    "feedback": error[:REJECTION_FEEDBACK_CHARS],
+                    "counted": False,
+                },
             )
 
     async def _checkpoint(self, key: str, handoff: Handoff) -> None:
@@ -1191,6 +1226,7 @@ class MissionRunner:
                     EventType.RUN_COMPLETED,
                     payload={"summary": "Every feature is done or skipped."},
                 )
+            await chat_updates.post_report_ready(self.services, self.mission_id)
             if self.services.apps is not None and self.services.settings.app_autorun_after_mission:
                 self.services.background.spawn(
                     chat_updates.run_after_mission(self.services, self.mission_id, self.worktree),
@@ -1214,3 +1250,4 @@ class MissionRunner:
                 await append_event(
                     session, self.run_id, EventType.RUN_FAILED, payload={"error": error[:1000]}
                 )
+            await chat_updates.post_report_ready(self.services, self.mission_id)
