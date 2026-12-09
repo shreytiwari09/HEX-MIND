@@ -21,6 +21,7 @@ from app.agents import roles
 from app.agents.chat_model import HexChatModel
 from app.agents.persona import get_persona
 from app.agents.variants import Variant, apply
+from app.context.project_notes import project_instructions
 from app.context.redact import find_secrets, is_secret_file
 from app.missions.models import CommandResult, Finding, ValidatorReport
 from app.orchestration.graph import run_agent, structured_call
@@ -242,7 +243,7 @@ async def _review_feature(
         criteria=feature.expected_behavior,
         diff=_truncate(diff) or "(no changes)",
         check_summary=check_line,
-        standards=[],
+        instructions=await run_in_threadpool(project_instructions, vc.worktree),
     )
     return await _ask(vc, agent=f"review-{feature.key}", persona_id="code-reviewer", prompt=prompt)
 
@@ -328,7 +329,7 @@ async def run_security(
 Review this diff of the milestone "{milestone_key}" for security problems: injection, broken
 authentication or authorization, exposed secrets, unsafe dependencies and unsafe configuration.
 Cite the file and line of each problem. Only report real problems.
-
+{await run_in_threadpool(project_instructions, vc.worktree)}
 Files changed: {", ".join(files) or "none"}
 Dependency files changed: {", ".join(dependency_files) or "none"}
 

@@ -3,7 +3,7 @@ name: Frontend engineer
 kind: worker
 model:
   mode: auto
-skills: [react-ui, state-and-data-fetching, testing-frontend]
+skills: [react-ui, state-and-data-fetching, testing-frontend, coding-standards]
 plugins: []
 instructions: |
   You are the frontend engineer. You build the UI against the API contract and the design

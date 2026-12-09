@@ -38,10 +38,10 @@ from app.agents import roles
 from app.agents.chat_model import HexChatModel
 from app.agents.mcp_bridge import McpWorkspace
 from app.blackboard import store
+from app.context.project_notes import project_instructions
 from app.context.workspace_scan import list_files, mentioned_files
 from app.db.models import CheckResult, FileChange, Message, Project, Review, Run, Task
 from app.events.log import EventType, append_event
-from app.memory.store import safely
 from app.orchestration.graph import run_graph, structured_call
 from app.orchestration.services import Services
 from app.providers.router import CallContext
@@ -59,7 +59,6 @@ from app.workspace.files import content_hash
 logger = logging.getLogger(__name__)
 
 MAX_DIFF_FOR_REVIEW = 12_000
-_standards_seeded = False
 
 
 class RunAborted(RuntimeError):
@@ -97,6 +96,7 @@ class RunWorkflow:
     worktree: Path | None = None
     base: str | None = None
     request: str = ""
+    instructions: str = ""  # the project's AGENTS.md / CLAUDE.md block, read in prepare
     complexity: str | None = None
     mcp: McpWorkspace | None = None
     telemetry: TelemetryHub = field(init=False)
@@ -151,16 +151,9 @@ class RunWorkflow:
             ),
         )
 
-    async def _memory(self, method: str, *args: Any, **kwargs: Any) -> Any:
-        memory = self.services.memory
-        if memory is None:
-            return []
-        return await run_in_threadpool(safely, getattr(memory, method), *args, **kwargs)
-
     # ---------- nodes ----------
 
     async def prepare(self) -> None:
-        global _standards_seeded
         async with self.services.sessionmaker() as session:
             run = await session.get(Run, self.run_id)
             assert run is not None
@@ -203,16 +196,11 @@ class RunWorkflow:
             check_timeout_s=settings.sandbox_timeout_s,
         )
         await run_in_threadpool(self.mcp.start)
-
-        if not _standards_seeded and self.services.memory is not None:
-            await self._memory("seed_standards", settings.standards_dir)
-            _standards_seeded = True
-        return
+        self.instructions = await run_in_threadpool(project_instructions, self.worktree)
 
     async def plan(self) -> None:
         await set_status(self.services, self.run_id, "planning")
-        standards = await self._memory("standards_for", self.request, k=3)
-        prompt = roles.planner_prompt(self.request, standards)
+        prompt = roles.planner_prompt(self.request, self.instructions)
         plan: roles.Plan | None = None
         errors: list[str] = []
         for _ in range(2):  # one repair attempt
@@ -344,13 +332,10 @@ class RunWorkflow:
             await store.transition(session, task.id, "running")
         await self.emit(EventType.TASK_STARTED, task_id=task.id, agent_id=worker, worker=worker)
 
-        query = f"{task.title}\n{task.description}"
         loop_state = TaskLoopState(
             task=task,
             worker=worker,
             rounds=self.services.settings.review_max_rounds + 1,
-            standards=await self._memory("standards_for", query, k=3),
-            lessons=await self._memory("self_logs_for", query, k=2, exclude_run=str(self.run_id)),
         )
         await run_task_loop(self, loop_state)
         if not loop_state.finished:  # defensive: the loop must always end with a decision
@@ -401,13 +386,12 @@ class RunWorkflow:
         changes = await run_in_threadpool(git.diff, self.worktree, self.base)
         relevant = [c for c in changes if not task.target_files or c.path in task.target_files]
         diff_text = "\n".join(c.diff for c in (relevant or changes))[:MAX_DIFF_FOR_REVIEW]
-        standards = await self._memory("standards_for", task.title, k=2)
         return roles.reviewer_prompt(
             title=task.title,
             criteria=task.acceptance_criteria,
             diff=diff_text or "(no changes)",
             check_summary=_check_summary(check),
-            standards=standards,
+            instructions=self.instructions,
         )
 
     async def _record_review(self, task: Task, review: roles.ReviewResult) -> None:
@@ -458,22 +442,6 @@ class RunWorkflow:
                     session, self.run_id, EventType.TASK_BLOCKED, task_id=task_id,
                     payload={"reason": (reason or "blocked")[:500]},
                 )  # fmt: skip
-
-    async def _self_log(
-        self, task: Task, outcome: str, notes: str, check: CheckOutcome | None
-    ) -> None:
-        text = (
-            f"Task: {task.title}\nOutcome: {outcome}\n"
-            f"Check: {_check_summary(check) if check else 'n/a'}\nNotes: {notes[:800]}"
-        )
-        await self._memory(
-            "add_self_log",
-            run_id=str(self.run_id),
-            task_id=str(task.id),
-            role="coder",
-            outcome=outcome,
-            text=text,
-        )
 
     async def finalize(self) -> None:
         assert self.worktree is not None and self.base is not None
@@ -536,8 +504,6 @@ class TaskLoopState:
     task: Task
     worker: str
     rounds: int
-    standards: list[str]
-    lessons: list[str]
     round: int = 0
     feedback: str | None = None
     summary: str = ""
@@ -576,8 +542,7 @@ async def coder_step(wf: "RunWorkflow", st: TaskLoopState) -> None:
             description=st.task.description,
             criteria=st.task.acceptance_criteria,
             target_files=st.task.target_files,
-            standards=st.standards,
-            lessons=st.lessons,
+            instructions=wf.instructions,
             feedback=st.feedback,
         ),
         "A short summary of the changes and the final check result",
@@ -653,8 +618,6 @@ async def review_gate_step(wf: "RunWorkflow", st: TaskLoopState) -> None:
 
 async def _finish(wf: "RunWorkflow", st: TaskLoopState, status: str, **detail: str) -> None:
     await wf._finish_task(st.task.id, status, **detail)
-    log_outcome = status if status in ("completed", "blocked") else "not_accepted"
-    await wf._self_log(st.task, log_outcome, st.feedback or st.summary, st.check)
     st.finished = True
 
 

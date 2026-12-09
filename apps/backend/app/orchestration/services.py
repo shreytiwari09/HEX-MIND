@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
 from app.context.manager import ContextManager
-from app.memory.store import Memory
 from app.orchestration.background import BackgroundTasks
 from app.providers.router import ProviderRouter
 from app.providers.secrets import KeyStore
@@ -32,7 +31,6 @@ class Services:
     providers: ProviderRouter
     context: ContextManager
     background: BackgroundTasks
-    memory: Memory | None = None
     # HTTP client for the CrewAI crew A2A service (tests use an in-process ASGI transport).
     a2a_http: httpx.AsyncClient | None = None
     # Runs a run in the background; replaceable so conversation tests need no agents.

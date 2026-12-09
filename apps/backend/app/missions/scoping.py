@@ -29,6 +29,7 @@ from app.agents.chat_model import HexChatModel
 from app.agents.persona import Persona, all_personas, get_persona
 from app.agents.variants import Variant, apply
 from app.config import Settings
+from app.context.project_notes import project_instructions
 from app.db.models import Mission, Project, Run, ScopingSession
 from app.events.log import EventType, append_event
 from app.guardrails.injection import mark
@@ -111,6 +112,8 @@ def project_context(workspace: Path) -> str:
     contract = workspace / CONTRACT_PATH
     if contract.is_file() and not contract.is_symlink():
         lines += ["", f"{CONTRACT_PATH}:", contract.read_text(encoding="utf-8")[:2000]]
+    if instructions := project_instructions(workspace):
+        lines += ["", instructions]
     return "\n".join(lines)
 
 

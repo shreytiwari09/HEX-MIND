@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.context import workspace_scan as scan
+from app.context.project_notes import project_instructions
 from app.context.redact import redact
 from app.db.models import Conversation, FileChange, Message, Project, Run
 
@@ -57,6 +58,8 @@ class ContextBundle:
     prior_runs: list[str]
     files: list[ContextFile]
     omitted_files: list[str] = field(default_factory=list)
+    # The project's AGENTS.md / CLAUDE.md block (already labelled), "" when it has none.
+    agent_instructions: str = ""
 
     def render(self) -> str:
         parts = [f"## Project: {self.project_name}"]
@@ -66,6 +69,8 @@ class ContextBundle:
             parts.append(
                 f"### Project instructions ({PROJECT_INSTRUCTIONS_FILE})\n{self.instructions}"
             )
+        if self.agent_instructions:
+            parts.append(self.agent_instructions)
         parts.append(f"### File tree\n{self.tree or '(empty workspace)'}")
         if self.summary:
             parts.append(f"### Earlier conversation (summary)\n{self.summary}")
@@ -229,6 +234,7 @@ class ContextManager:
         return {
             "stack": scan.detect_stack(root, files),
             "instructions": instructions,
+            "agent_instructions": redact(project_instructions(root)),
             "tree": tree,
             "files": included,
             "omitted_files": omitted,

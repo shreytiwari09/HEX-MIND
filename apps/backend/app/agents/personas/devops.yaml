@@ -3,7 +3,7 @@ name: DevOps (local)
 kind: worker
 model:
   mode: auto
-skills: [run-contract, dockerfile-basics, project-layout]
+skills: [run-contract, dockerfile-basics, project-layout, coding-standards]
 plugins: []
 instructions: |
   You are the local DevOps engineer. You scaffold the project and write the run contract

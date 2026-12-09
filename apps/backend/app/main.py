@@ -45,7 +45,6 @@ from app.config import Settings, get_settings
 from app.context.manager import ContextManager
 from app.db.session import create_engine, create_sessionmaker
 from app.events.hub import EventHub
-from app.memory.store import Memory, OllamaEmbedding
 from app.missions.cleanup import clean_finished_worktrees
 from app.missions.recovery import pause_interrupted_missions
 from app.orchestration.background import BackgroundTasks
@@ -64,19 +63,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     keystore = make_key_store(settings.key_store)
     model_catalog = CatalogService(settings.data_dir / "catalog")
     providers_router, adapters = build_providers(settings, sessionmaker, keystore, model_catalog)
-    memory = None
-    if settings.memory_enabled:
-        memory = Memory(
-            settings.data_dir / "chroma",
-            OllamaEmbedding(settings.ollama_url, settings.embedding_model),
-        )
     services = Services(
         settings=settings,
         sessionmaker=sessionmaker,
         providers=providers_router,
         context=ContextManager(settings.context_budget_tokens),
         background=BackgroundTasks(),
-        memory=memory,
         a2a_http=a2a_http_client(settings),
         keystore=keystore,
         catalog=model_catalog,

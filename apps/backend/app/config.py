@@ -16,8 +16,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402
 # apps/backend/app/config.py -> repository root
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-
 DEFAULT_DATA_DIR = (
     Path(os.environ["LOCALAPPDATA"]) / "hexmind"
     if os.name == "nt" and "LOCALAPPDATA" in os.environ
@@ -136,11 +134,6 @@ class Settings(BaseSettings):
     otlp_endpoint: str | None = None
     # Keep finished spans in Postgres so traces render offline (sanitised: no prompts or secrets).
     store_traces: bool = True
-
-    # RAG store (ChromaDB). Embeddings come from the local Ollama.
-    memory_enabled: bool = True
-    embedding_model: str = "nomic-embed-text"
-    standards_dir: Path = REPO_ROOT / "docs" / "standards"
 
     @field_validator("host")
     @classmethod

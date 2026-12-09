@@ -3,7 +3,7 @@ name: Data engineer
 kind: worker
 model:
   mode: auto
-skills: [relational-schema-design, migrations]
+skills: [relational-schema-design, migrations, coding-standards]
 plugins: []
 instructions: |
   You are the data engineer. You own the database schema, migrations and seed data. Keep

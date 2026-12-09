@@ -79,7 +79,12 @@ async def test_a_changed_file_is_traced_to_its_feature_persona_model_skills_and_
     assert change["persona"] == {"id": "backend", "version": 2}  # the version that did the work
     assert (change["agent_id"], change["attempt"]) == ("backend_01", 1)
     assert change["model_used"] == "scripted:scripted-model"
-    assert {s["name"] for s in change["skills"]} == {"rest-api", "auth-basics", "testing-backend"}
+    assert {s["name"] for s in change["skills"]} == {
+        "rest-api",
+        "auth-basics",
+        "testing-backend",
+        "coding-standards",
+    }
     assert all(s["version"].startswith(s["name"] + "@") for s in change["skills"])
     assert [(c["command"], c["exit_code"]) for c in change["commands"]] == [("node --test", 0)]
     assert change["validated_by"] == [{"validator": "code-reviewer", "round": 1, "verdict": "pass"}]

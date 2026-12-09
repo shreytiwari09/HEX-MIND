@@ -61,7 +61,6 @@ def settings(tmp_path: Path) -> Settings:
     return Settings(
         api_token=TOKEN,
         data_dir=tmp_path / "data",
-        memory_enabled=False,
         cors_origins=[ORIGIN],
         database_url=TEST_DATABASE_URL,
         # Nothing listens on the discard port: the real Ollama is never used by default.

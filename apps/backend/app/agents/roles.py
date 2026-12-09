@@ -173,19 +173,22 @@ PLAN_SCHEMA = json.dumps(Plan.model_json_schema()["$defs"]["PlannedTask"]["prope
 REVIEW_SCHEMA = '{"verdict": "approved|changes_requested|blocked", "findings": [{"file": "...", "line": 1, "severity": "minor|major|critical", "message": "..."}], "summary": "..."}'  # noqa: E501
 
 
-def planner_prompt(request: str, standards: list[str]) -> str:
+def _with_notes(instructions: str) -> str:
+    """The project's instructions block (see `context.project_notes`) as a prompt section; empty
+    when the project has none."""
+    return f"\n{instructions}\n" if instructions else ""
+
+
+def planner_prompt(request: str, instructions: str = "") -> str:
     return f"""Plan the implementation of this request for the project in the workspace:
 
 {request}
-
+{_with_notes(instructions)}
 First inspect the project with the tools (list_files, read_file). Then produce 1 to 6 tasks.
 Each task must be small enough for one engineer, list the files it will create or change in
 target_files, and have concrete acceptance criteria that tests can check. Use depends_on
 (0-based task indices) only when a task needs another's code. Tasks that change the same file
 must depend on each other.
-
-Relevant coding standards:
-{_bullets(standards)}
 
 Your final answer must be only a JSON object: {{"tasks": [ ... ]}} where each task has these
 fields: {PLAN_SCHEMA}"""
@@ -193,7 +196,7 @@ fields: {PLAN_SCHEMA}"""
 
 def coder_prompt(
     *, title: str, description: str, criteria: list[str], target_files: list[str],
-    standards: list[str], lessons: list[str], feedback: str | None,
+    instructions: str = "", feedback: str | None = None,
 ) -> str:  # fmt: skip
     feedback_block = (
         f"\nPrevious attempt was not accepted. Fix this first:\n{feedback}\n" if feedback else ""
@@ -207,13 +210,7 @@ Acceptance criteria:
 {_bullets(criteria)}
 
 Files you are expected to touch: {", ".join(target_files) or "decide from the project"}
-{feedback_block}
-Coding standards to follow:
-{_bullets(standards)}
-
-Lessons from earlier tasks:
-{_bullets(lessons) if lessons else "- none"}
-
+{feedback_block}{_with_notes(instructions)}
 Steps: read the relevant files, make the changes with write_file or replace_in_file, add or update
 tests (*.test.js using node:test), then run the `test` check with run_check and fix failures.
 Files only change when you call write_file or replace_in_file: code written in your answer is
@@ -222,7 +219,7 @@ Your final answer: a short summary of what you changed and the final check resul
 
 
 def reviewer_prompt(
-    *, title: str, criteria: list[str], diff: str, check_summary: str, standards: list[str]
+    *, title: str, criteria: list[str], diff: str, check_summary: str, instructions: str = ""
 ) -> str:
     return f"""You are a strict but fair code reviewer. You check correctness, edge cases, tests
 and coding standards, and cite files and lines. You only request changes for real problems.
@@ -239,10 +236,7 @@ Diff against the starting point:
 ```diff
 {diff}
 ```
-
-Coding standards:
-{_bullets(standards)}
-
+{_with_notes(instructions)}
 Judge from the diff and the check result above. Approve only if every criterion is met and
 the checks pass. Your final answer must be only a JSON object: {REVIEW_SCHEMA}"""
 

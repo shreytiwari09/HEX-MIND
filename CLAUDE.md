@@ -19,7 +19,7 @@ A desktop app where a team of AI agent personas (PM, Backend, Frontend, Designer
 ## Where things live
 - `apps/backend/app/`: `orchestration/` (LangGraph graphs: run workflow, reflection loop, conversation), `agents/` (CrewAI roles, LLM adapters, MCP bridge), `a2a/` (crew service and client), `providers/` (ProviderRouter, adapters, pricing), `router/` (Ask/Edit/Auto classifier and policy), `mcp_server/`, `workspace/` (path guard, files, git), `sandbox/`, `blackboard/`, `events/`, `telemetry/`, `context/`, `memory/`, `evaluation/`, `db/`
 - `apps/desktop/src/`: `main/` (Electron), `preload/` (3 allow-listed calls), `renderer/src/features/` (chat, editor, explorer, observability, runs, settings, workspace)
-- `docs/standards/`: coding standards loaded by the agents at runtime (not planning docs)
+- `apps/backend/app/skills/builtin/coding-standards/`: the coding standards, a built-in skill the builder personas load at runtime (moved from `docs/standards/`, PRD D91)
 - `research_notes/`: research behind the PRD
 
 ## Hard rules

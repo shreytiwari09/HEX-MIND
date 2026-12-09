@@ -69,7 +69,7 @@ def test_the_skill_index_is_one_line_per_skill() -> None:
 
     index = skill_index(found).splitlines()
 
-    assert len(index) == 3 and index[0].startswith("- rest-api: ")
+    assert len(index) == 4 and index[0].startswith("- rest-api: ")
     assert all("\n" not in line and "# REST API" not in line for line in index)  # no bodies
 
 
@@ -347,7 +347,7 @@ async def test_the_handoff_records_the_skills_offered_and_which_were_loaded(
     handoffs = {h["feature_id"]: h for h in map(json.loads, folder.read_text().splitlines())}
     registry = SkillRegistry()
     backend = {s["name"]: s for s in handoffs["todo-model"]["skills"]}
-    assert set(backend) == {"rest-api", "auth-basics", "testing-backend"}
+    assert set(backend) == {"rest-api", "auth-basics", "testing-backend", "coding-standards"}
     assert backend["rest-api"] == {
         "name": "rest-api", "version": registry.get("rest-api").version, "loaded": True,
     }  # fmt: skip
@@ -359,6 +359,7 @@ async def test_the_handoff_records_the_skills_offered_and_which_were_loaded(
         "react-ui",
         "state-and-data-fetching",
         "testing-frontend",
+        "coding-standards",
     }
     assert not any(s["loaded"] for s in frontend)  # offered, not loaded
 

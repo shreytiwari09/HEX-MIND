@@ -63,6 +63,7 @@ def test_a_variant_changes_instructions_and_skills_and_nothing_else() -> None:
         "rest-api",
         "auth-basics",
         "testing-backend",
+        "coding-standards",
     ]  # the original is intact
     assert apply(get_persona("qa"), variant).skills == []  # skills can be turned off
     assert apply(get_persona("qa"), variant).instructions == get_persona("qa").instructions
@@ -178,7 +179,7 @@ async def test_a_mission_runs_under_its_variant_and_everything_it_did_carries_th
     handoffs = {h["feature_id"]: h for h in map(json.loads, path.read_text().splitlines())}
     assert all(h["variant_id"] == "terse" for h in handoffs.values())
     assert handoffs["todo-model"]["skills"] == []  # offered nothing
-    assert len(handoffs["filter-helper"]["skills"]) == 3
+    assert len(handoffs["filter-helper"]["skills"]) == 4
     # The mission now pins the variant's meaning.
     listed = (await client.get("/api/variants")).json()
     assert listed[0]["missions"] == 1

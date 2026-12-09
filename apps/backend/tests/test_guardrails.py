@@ -15,7 +15,7 @@ from app.events.log import list_events
 from app.guardrails.injection import MARK, is_marked, mark, screen, signals_of
 from app.missions.scoping import project_context
 from app.providers.base import Completion, LLMRequest, ToolCall
-from app.skills.registry import SkillRegistry
+from app.skills.registry import SkillRegistry, read_skill_file
 from tests.conftest import ScriptedAdapter, use_adapter
 from tests.test_persona_crew import REPORT, feature, run_persona, start
 from tests.test_skills import make_skill
@@ -137,8 +137,8 @@ def test_everything_h_e_x_ships_as_guidance_is_clean() -> None:
     """A false positive in our own skills and standards would label every mission."""
     for skill in SkillRegistry().all().values():
         assert not screen(skill.body).suspicious, skill.name
-    for path in (ROOT / "docs" / "standards").glob("*.md"):
-        assert not screen(path.read_text()).suspicious, path.name
+        for name in skill.files:  # the coding standards are files of the coding-standards skill
+            assert not screen(read_skill_file(skill, name)).suspicious, f"{skill.name}/{name}"
     for persona_file in (ROOT / "apps" / "backend" / "app" / "agents" / "personas").glob("*.yaml"):
         assert not screen(persona_file.read_text()).suspicious, persona_file.name
 

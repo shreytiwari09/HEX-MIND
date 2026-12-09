@@ -35,7 +35,12 @@ async def test_the_team_lists_every_persona_with_its_source_version_and_instruct
     assert set(team) == set(builtin_personas())
     designer = team["designer"]
     assert designer["source"] == "builtin" and designer["version"] == 1
-    assert designer["skills"] == ["ui-ux-pro", "accessibility", "design-tokens"]
+    assert designer["skills"] == [
+        "ui-ux-pro",
+        "accessibility",
+        "design-tokens",
+        "coding-standards",
+    ]
     assert designer["missing_skills"] == [] and "product designer" in designer["instructions"]
     assert (await client.get("/api/personas/designer")).json()["id"] == "designer"
     assert (await client.get("/api/personas/ghost")).status_code == 404
@@ -68,7 +73,12 @@ async def test_editing_a_built_in_persona_makes_a_new_version_and_keeps_the_old_
     )
     versions = (await client.get("/api/personas/designer/versions")).json()
     assert [v["version"] for v in versions] == [2, 1]
-    assert versions[1]["snapshot"]["skills"] == ["ui-ux-pro", "accessibility", "design-tokens"]
+    assert versions[1]["snapshot"]["skills"] == [
+        "ui-ux-pro",
+        "accessibility",
+        "design-tokens",
+        "coding-standards",
+    ]
     assert "product designer" in versions[1]["snapshot"]["instructions"]  # the shipped default
     assert versions[0]["snapshot"]["skills"][-1] == "motion-graphics"
     # A second edit is version 3; the same edit again is not a change.

@@ -3,7 +3,7 @@ name: Backend engineer
 kind: worker
 model:
   mode: auto
-skills: [rest-api, auth-basics, testing-backend]
+skills: [rest-api, auth-basics, testing-backend, coding-standards]
 plugins: []
 instructions: |
   You are the backend engineer. You implement the API exactly as the contract describes it and

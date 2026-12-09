@@ -88,10 +88,12 @@ def feature_prompt(
     plugin_tools: list[str] | None = None,
     criteria: list[str] | None = None,
     files_text: str = "",
+    instructions: str = "",
 ) -> str:
     """The task the agent works on: the feature spec, then what earlier features left for it,
     a ranked map of the project (`repo_map`, may be empty) and the index of the skills the agent
-    may load (one line each; the full text comes from `load_skill`)."""
+    may load (one line each; the full text comes from `load_skill`). `instructions` is the
+    project's own AGENTS.md / CLAUDE.md block (`context.project_notes`, may be empty)."""
     lines = [
         f"Work on this feature as the {persona.name}.",
         "",
@@ -118,6 +120,8 @@ def feature_prompt(
         lines += ["", "Contracts to follow:", *_bullets(feature.contract_refs)]
     if feature.target_files:
         lines += ["", f"Files you are expected to touch: {', '.join(feature.target_files)}"]
+    if instructions:
+        lines += ["", instructions]
     lines += ["", "Work from earlier features:", *_handoff_lines(ctx.earlier_handoffs)]
     if skills:
         lines += [

@@ -646,8 +646,6 @@ async def test_reflection_loop_stops_without_decision(monkeypatch) -> None:
         task=SimpleNamespace(id=None, title="t"),
         worker="coder_01",
         rounds=3,
-        standards=[],
-        lessons=[],
     )
 
     await run_module.run_task_loop(SimpleNamespace(telemetry=None), state)
