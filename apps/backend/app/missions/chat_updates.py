@@ -147,9 +147,16 @@ async def run_after_mission(services: "Services", mission_id: uuid.UUID, folder:
 async def post_report_ready(services: "Services", mission_id: uuid.UUID) -> None:
     """Tell the chat the mission's report is ready, with its main totals. Called after a mission
     completes, fails or is stopped, with no session open. Never raises: if the report cannot be
-    built the message is posted without totals."""
+    built the message is posted without totals. This is also where the mission's decisions and
+    lessons go into the project memory (PRD D91); if that fails, it is logged and the mission
+    still ends the same way."""
+    from app.memory_notes import record_mission_memory
     from app.reports.mission_report import build_report, totals_text
 
+    try:
+        await record_mission_memory(services, mission_id)
+    except Exception:
+        logger.exception("could not write the project memory of mission %s", mission_id)
     totals: str | None = None
     try:
         async with services.sessionmaker() as session:

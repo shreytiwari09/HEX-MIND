@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.context import workspace_scan as scan
-from app.context.project_notes import project_instructions
+from app.context.project_notes import load_project_memory, project_instructions
 from app.context.redact import redact
 from app.db.models import Conversation, FileChange, Message, Project, Run
 
@@ -60,6 +60,8 @@ class ContextBundle:
     omitted_files: list[str] = field(default_factory=list)
     # The project's AGENTS.md / CLAUDE.md block (already labelled), "" when it has none.
     agent_instructions: str = ""
+    # H.E.X's own memory of the project (already labelled), "" when it has none.
+    project_memory: str = ""
 
     def render(self) -> str:
         parts = [f"## Project: {self.project_name}"]
@@ -71,6 +73,8 @@ class ContextBundle:
             )
         if self.agent_instructions:
             parts.append(self.agent_instructions)
+        if self.project_memory:
+            parts.append(self.project_memory)
         parts.append(f"### File tree\n{self.tree or '(empty workspace)'}")
         if self.summary:
             parts.append(f"### Earlier conversation (summary)\n{self.summary}")
@@ -114,11 +118,13 @@ class ContextManager:
     ) -> ContextBundle:
         summary, recent = await self._conversation(session, conversation, exclude_message_id)
         prior_runs, prior_files = await self._execution(session, conversation.id)
+        memory = await load_project_memory(session, project.id)
         workspace = await run_in_threadpool(
             self._workspace, Path(project.workspace_path), message, prior_files
         )
         return ContextBundle(
             project_name=project.name,
+            project_memory=redact(memory),
             summary=summary,
             recent_messages=recent,
             prior_runs=prior_runs,

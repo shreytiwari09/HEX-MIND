@@ -25,7 +25,11 @@ from app.agents.requests import PersonaRequest, WorkerRequest, WorkerRole
 from app.agents.tools import CODER, READ_ONLY, make_tools, tool_summary
 from app.agents.worker_graph import build_worker_graph, final_text
 from app.context.preload import preload_files
-from app.context.project_notes import project_instructions
+from app.context.project_notes import (
+    join_notes,
+    project_instructions,
+    project_memory_for_run,
+)
 from app.context.repo_map import build_repo_map
 from app.events.log import EventType
 from app.guardrails.injection import MARK, signals_of
@@ -175,7 +179,10 @@ async def _run(
                 skills=offered,
                 plugin_tools=[t.name for t in plugin_tools],
                 criteria=request.criteria,
-                instructions=await run_in_threadpool(project_instructions, ctx.worktree),
+                instructions=join_notes(
+                    await run_in_threadpool(project_instructions, ctx.worktree),
+                    await project_memory_for_run(services.sessionmaker, request.run_id),
+                ),
                 repo_map=await run_in_threadpool(build_repo_map, ctx.worktree, focus),
                 # Builders get their target files up front. Not QA's acceptance tests (they
                 # must not be written from the implementation) and not validators.

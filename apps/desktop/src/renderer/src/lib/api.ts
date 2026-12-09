@@ -95,6 +95,7 @@ export interface ApiClient {
   getText(path: string): Promise<string>
   post<T>(path: string, body?: unknown): Promise<T>
   put<T>(path: string, body: unknown): Promise<T>
+  patch<T>(path: string, body: unknown): Promise<T>
   delete<T = void>(path: string): Promise<T>
 }
 
@@ -152,6 +153,7 @@ export function createApiClient(config: BackendConfig, fetchFn: typeof fetch = f
     getText: (path) => requestText(path),
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
+    patch: (path, body) => request('PATCH', path, body),
     delete: (path) => request('DELETE', path)
   }
 }

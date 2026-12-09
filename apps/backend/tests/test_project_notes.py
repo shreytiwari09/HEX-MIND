@@ -182,7 +182,14 @@ async def test_the_validators_prompts_carry_it(
     monkeypatch.setattr(validators, "_ask", ask)
     monkeypatch.setattr(validators.git, "commit_diff", lambda worktree, commit: diff)
     monkeypatch.setattr(validators.git, "parent_of", lambda worktree, commit: None)
-    vc = SimpleNamespace(worktree=tmp_path, variant=None)
+
+    async def no_memory(sessionmaker: Any, run_id: Any) -> str:
+        return ""
+
+    monkeypatch.setattr(validators, "project_memory_for_run", no_memory)
+    vc = SimpleNamespace(
+        worktree=tmp_path, variant=None, services=SimpleNamespace(sessionmaker=None), run_id=None
+    )
     snap = validators.FeatureSnap("f1", "Feature", "backend", ["it works"], "abc123")
 
     if which == "code-review":
@@ -194,9 +201,9 @@ async def test_the_validators_prompts_carry_it(
     assert "Project instructions (from AGENTS.md):" in prompts[0]
 
 
-def test_the_seam_for_project_memory_is_in_project_notes() -> None:
-    # Phase 5b adds `project_memory(...)` next to `project_instructions`.
-    assert project_notes.project_instructions.__module__ == "app.context.project_notes"
+def test_the_project_memory_block_lives_next_to_the_instructions() -> None:
+    # The memory (tests/test_project_memory.py) is built by the same module.
+    assert project_notes.project_memory_block.__module__ == "app.context.project_notes"
 
 
 # ---------- the coding-standards skill ----------

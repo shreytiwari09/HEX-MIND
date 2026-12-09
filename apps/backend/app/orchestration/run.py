@@ -40,7 +40,11 @@ from app.agents.execute import run_worker
 from app.agents.mcp_bridge import McpWorkspace
 from app.agents.requests import WorkerRequest, WorkerRole
 from app.blackboard import store
-from app.context.project_notes import project_instructions
+from app.context.project_notes import (
+    join_notes,
+    project_instructions,
+    project_memory_for_run,
+)
 from app.context.workspace_scan import list_files, mentioned_files
 from app.db.models import CheckResult, FileChange, Message, Project, Review, Run, Task
 from app.events.log import EventType, append_event
@@ -195,7 +199,10 @@ class RunWorkflow:
             check_timeout_s=settings.sandbox_timeout_s,
         )
         await run_in_threadpool(self.mcp.start)
-        self.instructions = await run_in_threadpool(project_instructions, self.worktree)
+        self.instructions = join_notes(
+            await run_in_threadpool(project_instructions, self.worktree),
+            await project_memory_for_run(self.services.sessionmaker, self.run_id),
+        )
 
     async def plan(self) -> None:
         await set_status(self.services, self.run_id, "planning")

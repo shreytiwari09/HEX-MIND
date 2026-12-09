@@ -1,12 +1,12 @@
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from app.api.deps import SessionDep, SettingsDep
@@ -18,7 +18,7 @@ from app.api.schemas import (
     ProjectOut,
     TreeEntryOut,
 )
-from app.db.models import Connection, Project
+from app.db.models import MEMORY_TEXT_MAX, Connection, Mission, Project, ProjectMemory
 from app.providers.presets import preset_for
 from app.workspace import files, git
 from app.workspace.paths import PathViolation
@@ -213,3 +213,111 @@ async def set_privacy(project_id: uuid.UUID, body: PrivacyIn, session: SessionDe
     project.trusted_connections = [str(c) for c in dict.fromkeys(body.trusted_connections)]
     await session.flush()
     return await _privacy_out(session, project)
+
+
+# ---------- project memory (PRD D91) ----------
+# H.E.X's own short notes on a project: kept here (never in the user's repository), shown to every
+# agent of the project (the newest ~2,500 characters), and fully editable by the user.
+
+MemoryKind = Literal["decision", "lesson", "note"]
+MemoryText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MEMORY_TEXT_MAX)
+]
+
+
+class MemoryOut(BaseModel):
+    id: uuid.UUID
+    kind: MemoryKind
+    text: str
+    source_mission_id: uuid.UUID | None
+    source_mission_title: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class MemoryCreate(BaseModel):
+    text: MemoryText
+    kind: MemoryKind = "note"
+
+
+class MemoryUpdate(BaseModel):
+    text: MemoryText | None = None
+    kind: MemoryKind | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "MemoryUpdate":
+        if self.text is None and self.kind is None:
+            raise ValueError("give a text, a kind, or both")
+        return self
+
+
+async def _memory_out(session: SessionDep, entry: ProjectMemory) -> MemoryOut:
+    title = None
+    if entry.source_mission_id is not None:
+        title = await session.scalar(
+            select(Mission.title).where(Mission.id == entry.source_mission_id)
+        )
+    return MemoryOut(
+        id=entry.id,
+        kind=entry.kind,  # type: ignore[arg-type]
+        text=entry.text,
+        source_mission_id=entry.source_mission_id,
+        source_mission_title=title,
+        created_at=entry.created_at,
+        updated_at=entry.updated_at,
+    )
+
+
+async def _get_memory(
+    session: SessionDep, project_id: uuid.UUID, entry_id: uuid.UUID
+) -> ProjectMemory:
+    """The entry, only when it belongs to this project (another project's is a 404)."""
+    await _get_project(session, project_id)
+    entry = await session.scalar(
+        select(ProjectMemory).where(
+            ProjectMemory.id == entry_id, ProjectMemory.project_id == project_id
+        )
+    )
+    if entry is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "memory entry not found")
+    return entry
+
+
+@router.get("/{project_id}/memory", response_model=list[MemoryOut])
+async def list_memory(project_id: uuid.UUID, session: SessionDep) -> list[MemoryOut]:
+    """The project's memory, newest first."""
+    await _get_project(session, project_id)
+    rows = await session.scalars(
+        select(ProjectMemory)
+        .where(ProjectMemory.project_id == project_id)
+        .order_by(ProjectMemory.created_at.desc(), ProjectMemory.id)
+    )
+    return [await _memory_out(session, row) for row in rows]
+
+
+@router.post("/{project_id}/memory", response_model=MemoryOut, status_code=status.HTTP_201_CREATED)
+async def add_memory(project_id: uuid.UUID, body: MemoryCreate, session: SessionDep) -> MemoryOut:
+    await _get_project(session, project_id)
+    entry = ProjectMemory(project_id=project_id, kind=body.kind, text=body.text)
+    session.add(entry)
+    await session.flush()
+    return await _memory_out(session, entry)
+
+
+@router.patch("/{project_id}/memory/{entry_id}", response_model=MemoryOut)
+async def edit_memory(
+    project_id: uuid.UUID, entry_id: uuid.UUID, body: MemoryUpdate, session: SessionDep
+) -> MemoryOut:
+    entry = await _get_memory(session, project_id, entry_id)
+    if body.text is not None:
+        entry.text = body.text
+    if body.kind is not None:
+        entry.kind = body.kind
+    await session.flush()
+    return await _memory_out(session, entry)
+
+
+@router.delete("/{project_id}/memory/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_memory(project_id: uuid.UUID, entry_id: uuid.UUID, session: SessionDep) -> None:
+    entry = await _get_memory(session, project_id, entry_id)
+    await session.delete(entry)

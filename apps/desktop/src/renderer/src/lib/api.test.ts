@@ -32,6 +32,14 @@ describe('createApiClient', () => {
     expect(init?.body).toBe('{"path":"a","content":"x"}')
   })
 
+  it('sends PATCH with a JSON body', async () => {
+    const fetchFn = respond(200, { id: 'm1' })
+    await createApiClient(config, fetchFn).patch('/projects/p1/memory/m1', { text: 'x' })
+    const [, init] = fetchFn.mock.calls[0]
+    expect(init?.method).toBe('PATCH')
+    expect(init?.body).toBe('{"text":"x"}')
+  })
+
   it('throws ApiError with the backend detail and body', async () => {
     const api = createApiClient(config, respond(409, { detail: 'file changed on disk', current_hash: 'abc' }))
     const error = await api.put('/x', {}).catch((e: unknown) => e)

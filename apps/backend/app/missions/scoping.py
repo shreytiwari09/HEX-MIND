@@ -29,7 +29,7 @@ from app.agents.chat_model import HexChatModel
 from app.agents.persona import Persona, all_personas, get_persona
 from app.agents.variants import Variant, apply
 from app.config import Settings
-from app.context.project_notes import project_instructions
+from app.context.project_notes import join_notes, load_project_memory, project_instructions
 from app.db.models import Mission, Project, Run, ScopingSession
 from app.db.session import release
 from app.events.log import EventType, append_event
@@ -85,9 +85,10 @@ def _fallback(errors: list[str]) -> PmTurn:
 # ---------- the prompt ----------
 
 
-def project_context(workspace: Path) -> str:
-    """A short look at an existing project: its files, README and run contract. An empty folder
-    says so (the team starts from scratch)."""
+def project_context(workspace: Path, memory: str = "") -> str:
+    """A short look at an existing project: its files, README and run contract, then H.E.X's
+    memory of it (`memory`, already a labelled block). An empty folder says so (the team starts
+    from scratch)."""
     files: list[str] = []
     for path in sorted(workspace.rglob("*")):
         rel = path.relative_to(workspace)
@@ -100,7 +101,11 @@ def project_context(workspace: Path) -> str:
             files.append("… (more files not listed)")
             break
     if not files:
-        return "The project folder is empty: the team starts from scratch."
+        return join_notes(
+            "The project folder is empty: the team starts from scratch.",
+            project_instructions(workspace),
+            memory,
+        )
     lines = ["Files in the project:", *(f"- {f}" for f in files)]
     for name in ("README.md", "readme.md", "README"):
         readme = workspace / name
@@ -115,6 +120,8 @@ def project_context(workspace: Path) -> str:
         lines += ["", f"{CONTRACT_PATH}:", contract.read_text(encoding="utf-8")[:2000]]
     if instructions := project_instructions(workspace):
         lines += ["", instructions]
+    if memory:
+        lines += ["", memory]
     return "\n".join(lines)
 
 
@@ -357,9 +364,10 @@ def _now() -> str:
 async def _ask_pm(services: Services, scoping: ScopingSession, workspace: Path) -> None:
     """Run one PM turn for `scoping` and record it (in the caller's transaction)."""
     asked = sum(1 for m in scoping.messages if m["role"] == "pm" and m.get("questions"))
-    context = await run_in_threadpool(project_context, workspace)
     async with services.sessionmaker() as session:
         variant = await variants.get(session, scoping.variant_id)
+        memory = await load_project_memory(session, scoping.project_id)
+    context = await run_in_threadpool(project_context, workspace, memory)
     turn, error = await pm_turn(
         services,
         scoping.run_id,
@@ -424,9 +432,10 @@ async def start(
     session.add(scoping)
     await session.commit()  # the run exists before its first model call is logged
     if advanced_research:
-        context = await run_in_threadpool(project_context, Path(project.workspace_path))
         async with services.sessionmaker() as db:
             variant = await variants.get(db, variant_id)
+            memory = await load_project_memory(db, project.id)
+        context = await run_in_threadpool(project_context, Path(project.workspace_path), memory)
         scoping.research_notes = await research.run_research(
             services, run.id, idea=idea, context=context, variant=variant
         )

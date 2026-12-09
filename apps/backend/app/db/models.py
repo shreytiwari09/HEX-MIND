@@ -110,6 +110,31 @@ class Project(Base):
     updated_at: Mapped[datetime] = _updated_at()
 
 
+MEMORY_KINDS = ("decision", "lesson", "note")
+MEMORY_TEXT_MAX = 300
+
+
+class ProjectMemory(Base):
+    """One line of H.E.X's own memory for a project (PRD D91): a decision from the user's scoping
+    answers, a lesson from a feature that failed and then passed, or a note the user wrote. Kept
+    here, never in the user's repository; agents see the newest ones (context/project_notes.py)."""
+
+    __tablename__ = "project_memory"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    project_id: Mapped[uuid.UUID] = _fk("projects.id")
+    kind: Mapped[str] = mapped_column(String(16))  # decision | lesson | note
+    text: Mapped[str] = mapped_column(String(MEMORY_TEXT_MAX))
+    source_mission_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("missions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("runs.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
 

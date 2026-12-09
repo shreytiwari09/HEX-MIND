@@ -51,6 +51,7 @@ import { SkillPanel } from './features/skills/SkillPanel'
 import { PluginList } from './features/plugins/PluginList'
 import { PluginPanel } from './features/plugins/PluginPanel'
 import { usePlugins } from './features/plugins/usePlugins'
+import { MemoryPanel } from './features/settings/MemoryPanel'
 import { PrivacyPanel } from './features/settings/PrivacyPanel'
 import { SearchKeyPanel } from './features/settings/SearchKeyPanel'
 import { ProvidersPanel } from './features/settings/ProvidersPanel'
@@ -501,6 +502,7 @@ export function App() {
         ) : view === 'settings' && project ? (
           <div className="settings">
             <PrivacyPanel key={project.id} api={api} projectId={project.id} projectName={project.name} />
+            <MemoryPanel key={`memory-${project.id}`} api={api} projectId={project.id} projectName={project.name} />
             <SearchKeyPanel api={api} />
             <NotificationsPanel onChange={setNotify} />
           </div>
