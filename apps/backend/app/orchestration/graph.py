@@ -170,6 +170,30 @@ async def run_graph(
             await handler.flush()  # every event is written before the caller reads them
 
 
+async def run_subgraph(
+    graph: CompiledStateGraph,
+    state: dict[str, Any],
+    *,
+    name: str,
+    task_id: uuid.UUID | None = None,
+    recursion_limit: int | None = None,
+    kind: str = "graph",
+) -> dict[str, Any]:
+    """Run a compiled graph as a subgraph of the graph whose node is running this: it takes the
+    parent's callbacks from the running context (unlike `run_graph`, which isolates), so LangGraph
+    sees the nesting and the TelemetryHub's handler on the parent records the subgraph's nodes
+    once, under the node that called this. `name` is the compiled graph's name: its run is shown
+    as an agent of its own, for `task_id` when it works for one task. Run outside any graph it
+    is just a graph run, without telemetry."""
+    metadata: dict[str, Any] = {"hex_subgraph": name, "hex_graph_kind": kind}
+    if task_id is not None:
+        metadata["hex_task_id"] = str(task_id)
+    config: dict[str, Any] = {"metadata": metadata}
+    if recursion_limit is not None:
+        config["recursion_limit"] = recursion_limit
+    return await graph.ainvoke(state, config=config)  # type: ignore[arg-type]
+
+
 class EmptyState(TypedDict, total=False):
     """For graphs that keep their working state in Python objects; Postgres is the source of
     truth."""

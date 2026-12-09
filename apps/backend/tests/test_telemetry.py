@@ -1,5 +1,6 @@
 """TelemetryHub: every LangGraph callback type becomes run events and spans."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -221,3 +222,68 @@ async def test_langgraph_agents_model_and_tool_calls_become_nested_spans(
     assert by_name["execute_tool lookup_tool"].attributes["tool.name"] == "lookup_tool"
     assert not by_name["execute_tool explode_tool"].status.is_ok
     assert [kind_of(s.name, dict(s.attributes)) for s in (thinker, model)] == ["agent", "model"]
+
+
+async def test_subgraphs_running_at_once_in_one_node_are_recorded_once_each_for_their_task(
+    app: FastAPI,
+) -> None:
+    """A node may run several subgraphs at the same time (the `execute` node of a run does, one
+    per claimed task). They report through the parent's handler, once, each under its own task."""
+    from langgraph.graph import END, START, StateGraph
+    from typing_extensions import TypedDict
+
+    from app.orchestration.graph import run_graph, run_subgraph
+
+    class Empty(TypedDict, total=False):
+        pass
+
+    async def work(_: Empty) -> Empty:
+        await asyncio.sleep(0.01)
+        return {}
+
+    inner = StateGraph(Empty)
+    inner.add_node("work", work, metadata={"hex_kind": "step"})
+    inner.add_edge(START, "work")
+    inner.add_edge("work", END)
+    sub = inner.compile(name="task_loop")
+    run_id = await _run(app)
+    async with app.state.sessionmaker.begin() as session:
+        from app.blackboard import store
+
+        tasks = [
+            (await store.add_task(session, run_id, title=title, description=title)).id
+            for title in ("First task", "Second task")
+        ]
+
+    async def pool(_: Empty) -> Empty:
+        await asyncio.gather(
+            *(run_subgraph(sub, {}, name="task_loop", task_id=t, kind="loop_graph") for t in tasks)
+        )
+        return {}
+
+    outer = StateGraph(Empty)
+    outer.add_node("pool", pool, metadata={"hex_kind": "step"})
+    outer.add_edge(START, "pool")
+    outer.add_edge("pool", END)
+    hub = TelemetryHub(app.state.services, run_id)
+
+    await run_graph(outer.compile(name="outer"), {}, telemetry=hub)
+
+    events = await _events(app, run_id)
+    started = [
+        (e.payload["agent"], e.payload["parent"], e.payload["kind"], e.task_id)
+        for e in events
+        if e.type == "agent_started"
+    ]
+    assert started[:2] == [("outer", None, "graph", None), ("pool", "outer", "step", None)]
+    assert sorted(started[2:], key=str) == sorted(
+        [
+            *(("task_loop", "pool", "loop_graph", t) for t in tasks),
+            *(("work", "task_loop", "step", t) for t in tasks),
+        ],
+        key=str,
+    )
+    finished = [(e.payload["agent"], e.task_id) for e in events if e.type == "agent_finished"]
+    assert sorted(finished, key=str) == sorted(
+        [(a, t) for a, _, _, t in started], key=str
+    )  # each one ended once, for the same task

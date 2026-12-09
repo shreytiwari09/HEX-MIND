@@ -157,6 +157,9 @@ class HubCallbackHandler(AsyncCallbackHandler):
         self._parents: dict[UUID, UUID | None] = {}  # every run -> its parent run
         self._agents: dict[UUID, str] = {}  # runs that are agents (graph or node) -> name
         self._tool_names: dict[UUID, str] = {}
+        # Task ids of subgraphs that run for one task inside a larger graph (run id -> task id);
+        # their nodes, model calls and tools belong to that task, not to the graph's own.
+        self._tasks: dict[UUID, uuid.UUID] = {}
         self._solo_roots: set[UUID] = set()  # one-node graphs: the node alone is the agent
         self._last: concurrent.futures.Future[None] | None = None
         # OpenTelemetry spans of open agents, model calls and tool calls, current while they run
@@ -248,8 +251,17 @@ class HubCallbackHandler(AsyncCallbackHandler):
 
     # ----- helpers -----
 
+    def _task_of(self, run_id: UUID | None) -> uuid.UUID | None:
+        """The task a run belongs to: that of the nearest enclosing task subgraph, else the one
+        this handler was made for."""
+        while run_id is not None:
+            if run_id in self._tasks:
+                return self._tasks[run_id]
+            run_id = self._parents.get(run_id)
+        return self.task_id
+
     def _key(self, run_id: UUID, name: str) -> tuple[str, str, str]:
-        return (str(self.task_id or ""), str(run_id), name)
+        return (str(self._task_of(run_id) or ""), str(run_id), name)
 
     def _agent_of(self, run_id: UUID | None) -> str | None:
         while run_id is not None:
@@ -263,7 +275,7 @@ class HubCallbackHandler(AsyncCallbackHandler):
         await self._deliver(
             self.hub.record(
                 EventType.CALLBACK_FIRED,
-                task_id=self.task_id,
+                task_id=self._task_of(run_id),
                 agent_id=agent,
                 framework="langgraph",
                 hook=hook,
@@ -291,7 +303,14 @@ class HubCallbackHandler(AsyncCallbackHandler):
             metadata = metadata or {}
             name = kwargs.get("name") or (serialized or {}).get("name") or "graph"
             is_node = not is_root and metadata.get("langgraph_node") == name
-            if not (is_root or is_node) or "langgraph:hidden" in (tags or []):
+            # A subgraph run inside a node of this graph (a task's reflection loop), which says so
+            # in its config metadata: it is an agent of its own, under the node that runs it.
+            is_subgraph = not is_root and metadata.get("hex_subgraph") == name
+            if is_subgraph and metadata.get("hex_task_id"):
+                self._tasks[run_id] = UUID(str(metadata["hex_task_id"]))
+            if run_id in self._agents:
+                return  # a run is recorded once, whatever handler path delivered it
+            if not (is_root or is_node or is_subgraph) or "langgraph:hidden" in (tags or []):
                 return
             if is_node and metadata.get("hex_hidden"):
                 return  # a step of an agent that is shown as one agent (the worker's tool loop)
@@ -300,7 +319,7 @@ class HubCallbackHandler(AsyncCallbackHandler):
                 return
             kind = (
                 metadata.get("hex_kind", "step")
-                if is_node
+                if is_node and not is_subgraph
                 else metadata.get("hex_graph_kind", "graph")
             )
             parent = (
@@ -318,7 +337,7 @@ class HubCallbackHandler(AsyncCallbackHandler):
             await self._deliver(
                 self.hub.record(
                     EventType.AGENT_STARTED,
-                    task_id=self.task_id,
+                    task_id=self._task_of(run_id),
                     agent_id=name,
                     agent=name,
                     framework="langgraph",
@@ -335,13 +354,15 @@ class HubCallbackHandler(AsyncCallbackHandler):
             name = self._agents.pop(run_id, None)
             if name is None:
                 return
-            duration_ms = self.hub._finish(self._key(run_id, name))
+            task_id = self._task_of(run_id)
+            self._tasks.pop(run_id, None)
+            duration_ms = self.hub._finish((str(task_id or ""), str(run_id), name))
             if duration_ms is None:
                 return  # already closed as failed by abort_open
             await self._deliver(
                 self.hub.record(
                     EventType.AGENT_FINISHED,
-                    task_id=self.task_id,
+                    task_id=task_id,
                     agent_id=name,
                     agent=name,
                     framework="langgraph",

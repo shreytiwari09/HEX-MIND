@@ -1,5 +1,7 @@
-"""The MissionRunner: a deterministic loop over a mission's features (PRD §8.3, §8.4, §8.6,
-§12.3; decisions D25 and D88: plain code run as the single node of a LangGraph graph).
+"""The MissionRunner: the steps of a mission's build (PRD §8.3, §8.4, §8.6, §12.3; decisions D25,
+D88 and D89). The control flow lives in `missions/graph.py` as LangGraph graphs (milestones, then
+features, then validation; one subgraph per feature for its attempts). Every method here is one
+step those graphs call; the database stays the source of truth.
 
 Features run **one at a time**, each starting from the code the previous one committed. For
 each feature the runner:
@@ -16,7 +18,7 @@ has already retried and fallen back) do not count as attempts. Budget exhaustion
 mission in "Needs you". The last attempt runs on the persona's escalation model when it has one
 (PRD §10.5); a persona without one repeats its normal model. PM re-planning arrives with P5.
 
-Pause and stop are honoured between steps: the step in flight finishes, then the runner exits.
+Pause and stop are honoured between steps: the step in flight finishes, then the graph exits.
 """
 
 import asyncio
@@ -28,13 +30,12 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from langgraph.graph import END, START, StateGraph
-from langgraph.graph.state import CompiledStateGraph
 from pydantic import ValidationError
 from sqlalchemy import func, select
+from typing_extensions import TypedDict
 
 from app.agents import variants
 from app.agents.execute import WorkerFailed, run_worker
@@ -69,8 +70,7 @@ from app.missions.models import (
     ValidatorReport,
 )
 from app.missions.validators import VALIDATORS, FeatureSnap, ValidationContext
-from app.orchestration.graph import run_graph
-from app.orchestration.run import NO_CHANGES_FEEDBACK, _innermost, set_status
+from app.orchestration.run import NO_CHANGES_FEEDBACK, set_status
 from app.orchestration.services import Services
 from app.plugins import registry as plugin_registry
 from app.plugins.config import PluginSpec, config_hash
@@ -108,6 +108,18 @@ DEPENDENCY_FILES = (
 # Validators find problems, the builder fixes them, validators look again: at most this often.
 MAX_VALIDATION_ROUNDS = 2
 OUTPUT_IN_HANDOFF = 1500
+# LangGraph stops a graph after 25 steps unless told otherwise; a mission takes a step per node
+# it visits, so both graphs below are given limits worked out from their size.
+FEATURE_STEP_LIMIT = 3 * MAX_ATTEMPTS + 10  # gate, attempt and decide for each attempt, plus slack
+
+
+def mission_step_limit(milestones: int, features: int) -> int:
+    """The most steps a mission of this size can take, so a plan of any size gets through.
+    Each milestone: choose it, write its tests, and up to MAX_VALIDATION_ROUNDS rounds of
+    validation. Each feature: built once, and sent back at most once per extra round, each
+    build costing a dispatch step and a subgraph step. Plus the start, the end and slack."""
+    rounds = MAX_VALIDATION_ROUNDS
+    return 3 + milestones * (2 + 2 * rounds) + 2 * rounds * features + 25
 
 
 def dependency_fingerprint(root: Path) -> str:
@@ -138,6 +150,15 @@ class Attempt:
     outcome: Literal["accepted", "rejected", "outage"]
     feedback: str | None = None
     detail: str = ""
+
+
+class FeatureJob(TypedDict):
+    """One feature to build: `feedback` carries a validator's findings when it is sent back, and
+    `fix` says its attempts start again from zero."""
+
+    key: str
+    feedback: str | None
+    fix: bool
 
 
 class MissionRunner:
@@ -211,8 +232,9 @@ class MissionRunner:
                     payload={"role": role, "variant": self.variant.id},
                 )
 
-    async def _call_worker(self, request: PersonaRequest, prompt: str) -> str:
-        """One persona's job, run in this process (D89). Raises `WorkerFailed`."""
+    async def _call_worker(self, request: PersonaRequest, prompt: str, parent: str) -> str:
+        """One persona's job, run in this process (D89), shown as an agent under the graph node
+        `parent` that asked for it. Raises `WorkerFailed`."""
         assert self.telemetry is not None
         return await run_worker(
             self.services,
@@ -220,7 +242,7 @@ class MissionRunner:
             "persona",
             request,
             prompt=prompt,
-            parent="mission_runner",
+            parent=parent,
         )
 
     def _criteria_for(self, mission: Mission, key: str) -> list[str]:
@@ -238,7 +260,10 @@ class MissionRunner:
         if self.mcp is not None:
             await run_in_threadpool(self.mcp.close)
 
-    async def run(self) -> None:
+    async def prepare(self) -> list[str]:
+        """Get ready to build: check the project's checks can be read, start the sandbox's
+        workspace server, mark the mission running, and return to the last checkpoint. Returns
+        the milestone ids in order (as text, for the graph state)."""
         settings = self.services.settings
         try:
             profile = await run_in_threadpool(
@@ -257,21 +282,23 @@ class MissionRunner:
         await set_status(self.services, self.run_id, "running")
         await self._announce_variant()
         await self._back_to_last_checkpoint()
+        return [str(m) for m in await self.milestone_ids()]
 
-        for milestone_id in await self._milestone_ids():
-            status = await self._milestone_status(milestone_id)
-            if status in ("passed", "accepted"):
-                continue
-            if status not in ("completed", "failed"):  # features still to build
-                await self._set_milestone(milestone_id, "active")
-                await self._write_acceptance_tests(milestone_id)
-                for key in await self._open_feature_keys(milestone_id):
-                    if await self._build_feature(key) != "done":
-                        return await self._settle()
-                await self._set_milestone(milestone_id, "completed")
-            if await self._validate(milestone_id) != "ok":
-                return await self._settle()
-        await self._complete()
+    async def step_limit(self) -> int:
+        """How many graph steps this mission can take at most, from the size of its plan, for
+        LangGraph's recursion limit (its default of 25 is far below a real mission)."""
+        async with self.services.sessionmaker() as session:
+            milestones = await session.scalar(
+                select(func.count())
+                .select_from(Milestone)
+                .where(Milestone.mission_id == self.mission_id)
+            )
+            features = await session.scalar(
+                select(func.count())
+                .select_from(FeatureRow)
+                .where(FeatureRow.mission_id == self.mission_id)
+            )
+        return mission_step_limit(milestones or 0, features or 0)
 
     async def _back_to_last_checkpoint(self) -> None:
         """Start from the last committed state: work that was in flight when the mission was
@@ -292,7 +319,7 @@ class MissionRunner:
 
     # ---------- plan traversal ----------
 
-    async def _milestone_ids(self) -> list[uuid.UUID]:
+    async def milestone_ids(self) -> list[uuid.UUID]:
         async with self.services.sessionmaker() as session:
             return list(
                 await session.scalars(
@@ -302,7 +329,7 @@ class MissionRunner:
                 )
             )
 
-    async def _open_feature_keys(self, milestone_id: uuid.UUID) -> list[str]:
+    async def open_feature_keys(self, milestone_id: uuid.UUID) -> list[str]:
         async with self.services.sessionmaker() as session:
             return list(
                 await session.scalars(
@@ -315,13 +342,13 @@ class MissionRunner:
                 )
             )
 
-    async def _milestone_status(self, milestone_id: uuid.UUID) -> str:
+    async def milestone_status(self, milestone_id: uuid.UUID) -> str:
         async with self.services.sessionmaker() as session:
             milestone = await session.get(Milestone, milestone_id)
             assert milestone is not None
             return milestone.status
 
-    async def _set_milestone(self, milestone_id: uuid.UUID, status: str) -> None:
+    async def set_milestone(self, milestone_id: uuid.UUID, status: str) -> None:
         async with self.services.sessionmaker.begin() as session:
             milestone = await session.get(Milestone, milestone_id)
             mission = await session.get(Mission, self.mission_id)
@@ -330,7 +357,7 @@ class MissionRunner:
             await session.flush()
             await service.sync_mission_folder(session, mission, self.worktree)
 
-    async def _running(self) -> bool:
+    async def running(self) -> bool:
         async with self.services.sessionmaker() as session:
             status = await session.scalar(
                 select(Mission.status).where(Mission.id == self.mission_id)
@@ -339,28 +366,21 @@ class MissionRunner:
 
     # ---------- one feature ----------
 
-    async def _build_feature(
-        self, key: str, feedback: str | None = None
-    ) -> Literal["done", "stopped"]:
-        """Build one feature, retrying with findings. `feedback` starts a validator's findings."""
-        while True:
-            if not await self._running():
-                return "stopped"
-            if await self._budget_stops(key):
-                return "stopped"
-            attempts = await self._attempts(key)
-            if attempts >= MAX_ATTEMPTS:
-                await self._need_feature_failed(key, feedback)
-                return "stopped"
-            attempt = await self._attempt(key, attempts + 1, feedback)
-            if attempt.outcome == "accepted":
-                return "done"
-            if attempt.outcome == "outage":
-                await self._need_provider_outage(key, attempt.detail)
-                return "stopped"
-            feedback = attempt.feedback
+    async def gate(self, key: str, feedback: str | None) -> int | None:
+        """Before each attempt at a feature: the number of the attempt to make, or None when the
+        feature cannot go on (paused or stopped, a budget is spent, or the attempts ran out; the
+        mission is then in "Needs you" with the evidence)."""
+        if not await self.running():
+            return None
+        if await self._budget_stops(key):
+            return None
+        attempts = await self.attempts_made(key)
+        if attempts >= MAX_ATTEMPTS:
+            await self._need_feature_failed(key, feedback)
+            return None
+        return attempts + 1
 
-    async def _attempts(self, key: str) -> int:
+    async def attempts_made(self, key: str) -> int:
         async with self.services.sessionmaker() as session:
             row = await self._feature(session, key)
             return row.attempts
@@ -374,7 +394,7 @@ class MissionRunner:
         assert row is not None
         return row
 
-    async def _attempt(self, key: str, number: int, feedback: str | None) -> Attempt:
+    async def attempt(self, key: str, number: int, feedback: str | None) -> Attempt:
         assert self.telemetry is not None
         async with self.services.sessionmaker.begin() as session:
             row = await self._feature(session, key)
@@ -442,7 +462,9 @@ class MissionRunner:
             escalate=number >= MAX_ATTEMPTS,
         )
         try:
-            text = await self._call_worker(request, f"Feature {feature.id}: {feature.title}")
+            text = await self._call_worker(
+                request, f"Feature {feature.id}: {feature.title}", "attempt"
+            )
         except WorkerFailed as exc:
             message = str(exc)
             if exc.provider_outage:
@@ -805,7 +827,7 @@ class MissionRunner:
                 )
             await service.sync_mission_folder(session, mission, self.worktree)
 
-    async def _need_provider_outage(self, key: str, detail: str) -> None:
+    async def need_provider_outage(self, key: str, detail: str) -> None:
         async with self.services.sessionmaker.begin() as session:
             row = await self._feature(session, key)
             mission = await session.get(Mission, self.mission_id)
@@ -824,7 +846,7 @@ class MissionRunner:
 
     # ---------- QA acceptance tests (PRD §8.5) ----------
 
-    async def _write_acceptance_tests(self, milestone_id: uuid.UUID) -> None:
+    async def write_acceptance_tests(self, milestone_id: uuid.UUID) -> None:
         """Before a milestone is built, QA writes acceptance tests from the validation contract,
         independently of the builders. They go in `tests/acceptance/`, which only QA can write,
         and are committed so builders start from them."""
@@ -870,7 +892,7 @@ class MissionRunner:
                 mode="acceptance",
             )
             try:
-                await self._call_worker(request, f"Acceptance tests for {key}")
+                await self._call_worker(request, f"Acceptance tests for {key}", "acceptance_tests")
             except WorkerFailed as exc:
                 logger.warning("QA could not write acceptance tests for %s: %s", key, exc)
                 continue
@@ -900,42 +922,44 @@ class MissionRunner:
 
     # ---------- validators (PRD §8.5) ----------
 
-    async def _validate(self, milestone_id: uuid.UUID) -> Literal["ok", "stopped"]:
-        """Run the milestone's validators; findings go back to the builder; after
-        MAX_VALIDATION_ROUNDS the user decides."""
+    async def validate_round(
+        self, milestone_id: uuid.UUID, round_no: int
+    ) -> tuple[Literal["ok", "stopped", "fix"], list[FeatureJob]]:
+        """One round of the milestone's validators (PRD §8.5). "ok": the milestone passed (or none
+        is required). "fix": findings go back to the builders as these jobs, and the graph runs
+        the round again after them. "stopped": paused, or the user decides (a Need was raised);
+        findings that remain after MAX_VALIDATION_ROUNDS rounds end here too."""
         async with self.services.sessionmaker() as session:
             milestone = await session.get(Milestone, milestone_id)
             assert milestone is not None
             key, required = milestone.key, list(milestone.validators)
         runnable = [name for name in required if name in VALIDATORS]
         if not runnable:
-            return "ok"  # none required (or none built yet): the milestone stays "completed"
+            return "ok", []  # none required (or none built yet): the milestone stays "completed"
 
-        for round_no in range(1, MAX_VALIDATION_ROUNDS + 1):
-            if not await self._running():
-                return "stopped"
-            reports = await self._run_validators(milestone_id, key, runnable, round_no)
-            failed = [r for r in reports if r.verdict == "fail"]
-            unavailable = [r for r in reports if r.verdict == "needs_user"]
-            if not failed and not unavailable:
-                await self._set_milestone(milestone_id, "passed")
-                return "ok"
-            if not failed:
-                await self._need_validation(
-                    milestone_id,
-                    key,
-                    "validator_unavailable",
-                    "A validator could not check this milestone: "
-                    + "; ".join(r.validator for r in unavailable)
-                    + ". Nothing was marked as passing.",
-                    unavailable,
-                )
-                return "stopped"
-            if round_no == MAX_VALIDATION_ROUNDS:
-                break
-            if await self._send_back(milestone_id, failed) != "done":
-                return "stopped"
-        await self._set_milestone(milestone_id, "failed")
+        if not await self.running():
+            return "stopped", []
+        reports = await self._run_validators(milestone_id, key, runnable, round_no)
+        failed = [r for r in reports if r.verdict == "fail"]
+        unavailable = [r for r in reports if r.verdict == "needs_user"]
+        if not failed and not unavailable:
+            await self.set_milestone(milestone_id, "passed")
+            return "ok", []
+        if not failed:
+            await self._need_validation(
+                milestone_id,
+                key,
+                "validator_unavailable",
+                "A validator could not check this milestone: "
+                + "; ".join(r.validator for r in unavailable)
+                + ". Nothing was marked as passing.",
+                unavailable,
+            )
+            return "stopped", []
+        if round_no < MAX_VALIDATION_ROUNDS:
+            jobs = await self._fix_jobs(milestone_id, failed)
+            return ("fix", jobs) if jobs is not None else ("stopped", [])
+        await self.set_milestone(milestone_id, "failed")
         await self._need_validation(
             milestone_id,
             key,
@@ -943,7 +967,7 @@ class MissionRunner:
             f"The milestone “{key}” still fails validation after {MAX_VALIDATION_ROUNDS} rounds.",
             failed,
         )
-        return "stopped"
+        return "stopped", []
 
     async def _run_validators(
         self, milestone_id: uuid.UUID, key: str, names: list[str], round_no: int
@@ -1067,16 +1091,16 @@ class MissionRunner:
                     },
                 )
 
-    async def _send_back(
+    async def _fix_jobs(
         self, milestone_id: uuid.UUID, failed: list[ValidatorReport]
-    ) -> Literal["done", "stopped"]:
+    ) -> list[FeatureJob] | None:
         """Give each feature its validators' blocking findings, exactly as reported (PRD §8.6:
         the same persona gets the findings). Findings about the milestone as a whole go to its
-        last feature."""
+        last feature. None when no feature of the milestone was built, so nothing can be fixed."""
         snaps = await self._feature_snaps(milestone_id)
         built = [s.key for s in snaps if s.commit]
         if not built:
-            return "stopped"
+            return None
         by_feature: dict[str, list[str]] = {}
         for report in failed:
             for finding in report.blocking:
@@ -1087,21 +1111,25 @@ class MissionRunner:
                     + finding.message
                     + (f"\n{finding.evidence}" if finding.evidence else "")
                 )
-        for key in built:
-            if key not in by_feature:
-                continue
-            async with self.services.sessionmaker.begin() as session:
-                mission = await session.get(Mission, self.mission_id)
-                row = await self._feature(session, key)
-                assert mission is not None
-                row.attempts = 0
-                await service.set_feature(session, mission, row, "pending")
-            feedback = "A validator found problems with this feature:\n" + "\n".join(
-                by_feature[key]
+        return [
+            FeatureJob(
+                key=key,
+                feedback="A validator found problems with this feature:\n"
+                + "\n".join(by_feature[key]),
+                fix=True,
             )
-            if await self._build_feature(key, feedback) != "done":
-                return "stopped"
-        return "done"
+            for key in built
+            if key in by_feature
+        ]
+
+    async def restart_feature(self, key: str) -> None:
+        """A feature sent back by a validator starts its attempts again from zero."""
+        async with self.services.sessionmaker.begin() as session:
+            mission = await session.get(Mission, self.mission_id)
+            row = await self._feature(session, key)
+            assert mission is not None
+            row.attempts = 0
+            await service.set_feature(session, mission, row, "pending")
 
     async def _need_validation(
         self,
@@ -1135,7 +1163,7 @@ class MissionRunner:
 
     # ---------- finishing ----------
 
-    async def _complete(self) -> None:
+    async def complete(self) -> None:
         if await run_in_threadpool(git.is_dirty, self.worktree):
             sha = await run_in_threadpool(
                 git.commit_all, self.worktree, "Mission complete: update mission files"
@@ -1166,9 +1194,9 @@ class MissionRunner:
                     chat_updates.run_after_mission(self.services, self.mission_id, self.worktree),
                     name=f"app-after-{self.mission_id}",
                 )
-        await self._settle()
+        await self.settle()
 
-    async def _settle(self) -> None:
+    async def settle(self) -> None:
         await service.settle_cancelled(self.services, self.mission_id)
 
     async def fail(self, error: str) -> None:
@@ -1184,40 +1212,3 @@ class MissionRunner:
                 await append_event(
                     session, self.run_id, EventType.RUN_FAILED, payload={"error": error[:1000]}
                 )
-
-
-def mission_graph(runner: "MissionRunner") -> CompiledStateGraph:
-    """The MissionRunner as one deterministic node (serial features, checks and checkpoints)."""
-
-    async def mission_runner(_: dict[str, Any]) -> dict[str, Any]:
-        await runner.run()
-        return {}
-
-    graph = StateGraph(dict)
-    graph.add_node("mission_runner", mission_runner, metadata={"hex_kind": "step"})
-    graph.add_edge(START, "mission_runner")
-    graph.add_edge("mission_runner", END)
-    return graph.compile(name="mission")
-
-
-async def execute_mission(services: Services, mission_id: uuid.UUID) -> None:
-    """Run (or resume) a mission to its next stopping point. Unexpected failures mark the
-    mission failed with a run_failed event."""
-    runner = MissionRunner(services, mission_id)
-    try:
-        await runner.load()
-        assert runner.telemetry is not None
-        await run_graph(mission_graph(runner), {}, telemetry=runner.telemetry)
-    except Exception as exc:
-        exc = _innermost(exc)
-        if not isinstance(exc, MissionAborted):
-            logger.exception("mission %s failed", mission_id, exc_info=exc)
-        if runner.telemetry is not None:
-            await runner.fail(str(exc))
-        else:
-            async with services.sessionmaker.begin() as session:
-                await service.set_status(
-                    session, mission_id, "failed", only_from=service.OPEN_STATES
-                )
-    finally:
-        await runner.close()

@@ -614,3 +614,53 @@ async def test_reflection_loop_stops_without_decision(monkeypatch) -> None:
     await run_module.run_task_loop(SimpleNamespace(telemetry=None), state)
 
     assert coder_rounds == [1, 2, 3] and state.finished is False
+
+
+async def test_each_task_loop_is_a_subgraph_recorded_once_under_its_own_task(
+    app: FastAPI, client: httpx.AsyncClient, empty_repo: Path
+) -> None:
+    """The reflection loops run inside the `execute` node on the run's own callbacks: every
+    node is one agent per visit, and each belongs to its task."""
+    use_adapter(app, ScriptedAdapter(AgentScript()))
+
+    exchange = await _start_run(client, empty_repo, "Build a todo module with filtering")
+    await app.state.services.background.wait_all()
+    run_id = uuid.UUID(exchange["run_id"])
+
+    async with app.state.sessionmaker() as session:
+        tasks = {
+            t.title: t.id for t in await session.scalars(select(Task).where(Task.run_id == run_id))
+        }
+    events = (await client.get(f"/api/runs/{run_id}/events")).json()
+    started = [e for e in events if e["type"] == "agent_started"]
+    names = Counter(e["payload"]["agent"] for e in started)
+    # One visit each for the run's own steps; one loop per task; the Filter task took two rounds.
+    assert [names[n] for n in ("run_orchestrator", "prepare", "plan", "execute", "finalize")] == [
+        1
+    ] * 5
+    assert names["reflection_loop"] == 2
+    assert names["coder"] == names["review_gate"] == names["decide"] == 3
+    finished = Counter(e["payload"]["agent"] for e in events if e["type"] == "agent_finished")
+    assert finished == names
+    # The loops sit under `execute` and their steps under the loop; each event names its task.
+    parents = {e["payload"]["agent"]: e["payload"]["parent"] for e in started}
+    assert parents["reflection_loop"] == "execute"
+    assert parents["coder"] == parents["review_gate"] == parents["decide"] == "reflection_loop"
+    by_task = Counter(
+        (e["task_id"], e["payload"]["agent"]) for e in started
+        if e["payload"]["agent"] in ("reflection_loop", "coder", "decide")
+    )  # fmt: skip
+    assert by_task == {
+        (str(tasks["Todo model"]), "reflection_loop"): 1,
+        (str(tasks["Filter helper"]), "reflection_loop"): 1,
+        (str(tasks["Todo model"]), "coder"): 1,
+        (str(tasks["Filter helper"]), "coder"): 2,
+        (str(tasks["Todo model"]), "decide"): 1,
+        (str(tasks["Filter helper"]), "decide"): 2,
+    }
+    # Model calls inside a loop's step are attributed to that step's task as well.
+    reviewer = [
+        e for e in events
+        if e["type"] == "callback_fired" and e["payload"]["agent"] == "review_gate"
+    ]  # fmt: skip
+    assert reviewer and {e["task_id"] for e in reviewer} == set(map(str, tasks.values()))

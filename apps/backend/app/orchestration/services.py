@@ -52,7 +52,7 @@ class Services:
 
     def launch_mission(self, mission_id: uuid.UUID) -> None:
         """Start (or resume) a mission's runner in the background. One runner per mission."""
-        from app.missions.runner import execute_mission
+        from app.missions.graph import execute_mission
 
         if self.mission_active(mission_id):
             raise RuntimeError(f"mission {mission_id} is already running")

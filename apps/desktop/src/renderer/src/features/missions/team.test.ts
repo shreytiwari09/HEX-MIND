@@ -84,6 +84,34 @@ describe('team activity from real events', () => {
     expect(team.find((m) => m.id === 'qa')!.state).toBe('working')
   })
 
+  it('treats every node of the mission graph as shared, and credits workers under the attempt node', () => {
+    const node = (name: string, parent: string | null) =>
+      ev('agent_started', name, { agent: name, framework: 'langgraph', kind: 'step', parent })
+    for (const name of ['mission', 'prepare', 'next_milestone', 'acceptance_tests', 'features', 'build_feature', 'validate', 'finish', 'gate', 'attempt', 'decide']) {
+      expect(personaOf(name)).toBeNull()
+    }
+    const team = teamActivity(
+      [
+        node('mission', null),
+        node('prepare', 'mission'),
+        node('next_milestone', 'mission'),
+        node('features', 'mission'),
+        node('build_feature', 'mission'),
+        feature('in_progress', 'backend'),
+        node('gate', 'build_feature'),
+        node('attempt', 'build_feature'),
+        ev('agent_started', 'backend_01', { agent: 'backend_01', framework: 'langgraph', kind: 'agent', parent: 'attempt' }),
+        ev('tool_called', 'backend_01', { tool: 'write_file', ok: true, summary: 'app.py: created' }),
+        node('decide', 'build_feature'),
+        feature('done', 'backend')
+      ],
+      true
+    )
+    expect(team.map((m) => m.id)).toEqual(['backend']) // no member for the graph or its nodes
+    expect(team[0]).toMatchObject({ state: 'done' })
+    expect(team[0].steps.map((s) => s.text)).toContain('Writing app.py')
+  })
+
   it('still reads runs recorded with the persona_crew wrapper', () => {
     expect(personaOf('persona_crew')).toBeNull()
     const team = teamActivity(

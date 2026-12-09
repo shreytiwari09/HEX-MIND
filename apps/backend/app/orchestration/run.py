@@ -5,10 +5,12 @@
 - plan:     the Planner (a LangGraph agent) breaks the request into Blackboard
             tasks (medium/high complexity); low complexity gets a single task.
 - execute:  a pool of workers claims tasks atomically. Each claimed task runs a reflection
-            loop, a LangGraph graph coder -> review_gate -> decide with an edge back to coder:
-            the Coder (a LangGraph agent) edits, the sandbox check runs, the Reviewer model
-            (Pydantic ReviewResult) judges, and `decide` applies the acceptance rules; the loop
-            ends on a decision or after `rounds` rounds.
+            loop, a LangGraph subgraph coder -> review_gate -> decide with an edge back to coder
+            (invoked from this node, on the run's own callbacks, so the pool keeps its
+            concurrency while LangGraph sees the nesting): the Coder (a LangGraph agent) edits,
+            the sandbox check runs, the Reviewer model (Pydantic ReviewResult) judges, and
+            `decide` applies the acceptance rules; the loop ends on a decision or after `rounds`
+            rounds.
 - finalize: diff the worktree against the snapshot, record file_changes, emit diff_ready, and
             wait for the user's approval. Nothing touches the user's files here.
 
@@ -42,7 +44,7 @@ from app.context.project_notes import project_instructions
 from app.context.workspace_scan import list_files, mentioned_files
 from app.db.models import CheckResult, FileChange, Message, Project, Review, Run, Task
 from app.events.log import EventType, append_event
-from app.orchestration.graph import run_graph, structured_call
+from app.orchestration.graph import run_graph, run_subgraph, structured_call
 from app.orchestration.services import Services
 from app.providers.router import CallContext
 from app.sandbox.runner import (
@@ -702,13 +704,14 @@ def build_task_graph(workflow: "RunWorkflow", state: TaskLoopState) -> CompiledS
 
 
 async def run_task_loop(workflow: "RunWorkflow", state: TaskLoopState) -> None:
-    """Run one task's reflection loop as its own graph invocation under the `execute` step."""
-    await run_graph(
+    """Run one task's reflection loop as a subgraph of the `execute` node (the node's worker
+    pool calls this for each task it claims, several at a time), reporting through the run's
+    own callbacks for this task."""
+    await run_subgraph(
         build_task_graph(workflow, state),
         {},
-        telemetry=workflow.telemetry,
+        name="reflection_loop",
         task_id=state.task.id,
-        parent="execute",
         kind="loop_graph",
         recursion_limit=3 * state.rounds + 5,
     )

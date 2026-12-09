@@ -42,10 +42,27 @@ export const PERSONA_NAMES: Record<string, string> = {
   security: 'Security'
 }
 
-/** Infrastructure ids: their events belong to whoever is working at that moment. Workers are now
- * agents named by their own id (backend_01, qa_acceptance_01) under mission_runner; persona_crew is
- * the shared wrapper that runs recorded before D89 used, kept so those runs still read correctly. */
-const SHARED = new Set(['mission_runner', 'sandbox', 'persona_crew'])
+/** Infrastructure ids: their events belong to whoever is working at that moment. A mission is a
+ * LangGraph graph (D89): the graph itself and each of its nodes are agents in the events, and the
+ * workers are agents named by their own id (backend_01, qa_acceptance_01) under the node that asked
+ * for them (attempt, acceptance_tests). mission_runner and persona_crew are what runs recorded
+ * before D89 used, kept so those runs still read correctly. */
+const SHARED = new Set([
+  'mission',
+  'prepare',
+  'next_milestone',
+  'acceptance_tests',
+  'features',
+  'build_feature',
+  'validate',
+  'finish',
+  'gate',
+  'attempt',
+  'decide',
+  'mission_runner',
+  'sandbox',
+  'persona_crew'
+])
 
 /** The persona behind an agent id: "backend_01" → backend, "qa_acceptance_01" → qa,
  * "review_calc_ui" → code-reviewer, "pm_scoping" → pm. Null for shared infrastructure. */
