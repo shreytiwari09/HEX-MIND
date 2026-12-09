@@ -91,3 +91,54 @@ def test_snapshot_works_in_repo_without_commits(tmp_path: Path) -> None:
     (root / "a.txt").write_bytes(b"a")
     base = git.snapshot(root)
     assert git.show_file(root, base, "a.txt") == "a"
+
+
+def _checkpoint(root: Path, files: dict[str, str], message: str) -> str:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return git.commit_all(root, message)
+
+
+def test_feature_diff_covers_the_first_build_and_the_redo_but_not_other_features(
+    repo: Path,
+) -> None:
+    _checkpoint(
+        repo,
+        {"calc.py": "def add(a, b): return a + b\n", "tests/test_calc.py": "t1\n"},
+        "f1: Calculator",
+    )
+    _checkpoint(repo, {"other.py": "other = 1\n"}, "f2: Other feature")
+    _checkpoint(repo, {".hex/handoff.md": "notes\n"}, "f10: Not f1")
+    redo = _checkpoint(
+        repo, {"calc.py": "def add(a: int, b: int) -> int: return a + b\n"}, "f1: Calculator"
+    )
+
+    text = git.feature_diff(repo, redo, "f1")
+
+    assert "calc.py" in text and "tests/test_calc.py" in text  # the original work
+    assert "+def add(a: int, b: int)" in text  # the whole change, redo included
+    assert "other.py" not in text  # another feature
+    assert ".hex" not in text
+    # The latest commit alone shows only the fix, which is what the reviewer used to see.
+    assert "tests/test_calc.py" not in git.commit_diff(repo, redo)
+
+
+def test_feature_diff_falls_back_to_the_commit_when_there_is_one_checkpoint(repo: Path) -> None:
+    only = _checkpoint(repo, {"a.py": "a\n"}, "f1: One")
+    assert git.feature_diff(repo, only, "f1") == git.commit_diff(repo, only)
+
+
+def test_concurrent_index_writes_on_one_worktree_all_succeed(repo: Path) -> None:
+    import concurrent.futures
+
+    (repo / "src" / "new.ts").write_bytes(b"export {}\n")
+    base = git.head(repo)
+
+    def work(i: int) -> int:
+        for _ in range(5):
+            assert any(c.path == "src/new.ts" for c in git.diff(repo, base))
+        return i
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        assert sorted(pool.map(work, range(8))) == list(range(8))

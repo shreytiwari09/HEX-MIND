@@ -12,9 +12,12 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
-from typing import Literal
+from typing import Literal, ParamSpec, TypeVar
 
 AUTHOR = ["-c", "user.name=H.E.X Mind", "-c", "user.email=hexmind@localhost"]
 # Installed dependencies and caches (node_modules, .venv, ...) live in a mission worktree after an
@@ -24,6 +27,36 @@ EXCLUDES = ["-c", f"core.excludesFile={Path(__file__).with_name('worktree_exclud
 
 class GitError(RuntimeError):
     pass
+
+
+# Git takes `.git/index.lock` for anything that writes the index or refs, and fails with "File
+# exists" when two commands collide. Tasks and validators share one worktree and run in threads,
+# so every helper that writes serializes on a lock per repository. A worktree has its own index,
+# but they share refs and `worktree add/remove` writes the main repo's metadata, so the lock is
+# keyed on the path the caller gives and is reentrant (a locked helper may call another).
+_locks: dict[Path, threading.RLock] = {}
+_locks_guard = threading.Lock()
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _lock_for(path: Path) -> threading.RLock:
+    key = path.resolve()
+    with _locks_guard:
+        return _locks.setdefault(key, threading.RLock())
+
+
+def _writes(func: Callable[_P, _R]) -> Callable[_P, _R]:
+    """Hold the repository's lock for the whole call. The first argument is the repository or
+    worktree path."""
+
+    @wraps(func)
+    def locked(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        path = args[0] if args else next(iter(kwargs.values()))
+        with _lock_for(Path(path)):  # type: ignore[arg-type]
+            return func(*args, **kwargs)
+
+    return locked
 
 
 def _git(
@@ -49,6 +82,7 @@ def is_repo(root: Path) -> bool:
     return result.returncode == 0 and Path(result.stdout.strip()).resolve() == root.resolve()
 
 
+@_writes
 def init_repo(root: Path) -> str:
     """Initialize a repository with one commit containing the current files."""
     _git(root, "init", "-q")
@@ -65,6 +99,7 @@ def has_commits(root: Path) -> bool:
     return _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0
 
 
+@_writes
 def snapshot(root: Path) -> str:
     """Commit object for the user's current working state, including uncommitted and untracked
     (not ignored) files, without touching their index, working tree or branches."""
@@ -81,12 +116,14 @@ def snapshot(root: Path) -> str:
     return _git(root, *AUTHOR, "commit-tree", tree, *parents, "-m", message).stdout.strip()
 
 
+@_writes
 def create_worktree(root: Path, base: str, path: Path, branch: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     _git(root, "worktree", "add", "-q", "-b", branch, str(path), base)
     return path
 
 
+@_writes
 def checkout_commit(root: Path, commit: str, path: Path) -> Path:
     """A temporary detached worktree at `commit` (to re-apply a mission from its commit)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,6 +131,7 @@ def checkout_commit(root: Path, commit: str, path: Path) -> Path:
     return path
 
 
+@_writes
 def remove_worktree(root: Path, path: Path) -> None:
     _git(root, "worktree", "remove", "--force", str(path), check=False)
     if path.exists():
@@ -114,6 +152,29 @@ def range_diff(worktree: Path, base: str, head: str) -> str:
     return _git(worktree, "diff", "--no-renames", base, head, "--", ".", _NO_HEX).stdout
 
 
+def feature_diff(worktree: Path, commit: str, key: str) -> str:
+    """Everything one feature changed: its checkpoint commits (subject `<key>: ...`, the first
+    build and any redo after a validator's findings) taken together, limited to the files those
+    commits touched so other features' commits in between do not leak in, without `.hex/`.
+    Falls back to the latest commit alone when the checkpoints cannot be found."""
+    log = _git(worktree, "log", "--format=%H%x00%s", commit, check=False).stdout
+    mine = [
+        sha
+        for sha, _, subject in (line.partition("\0") for line in log.splitlines())
+        if subject.startswith(f"{key}: ")
+    ]
+    if len(mine) > 1 and (base := parent_of(worktree, mine[-1])):
+        paths: set[str] = set()
+        for sha in mine:
+            names = _git(
+                worktree, "show", "--no-renames", "--name-only", "-z", "--format=", sha
+            ).stdout
+            paths.update(n for n in names.split("\0") if n and not n.startswith(".hex/"))
+        if paths:
+            return _git(worktree, "diff", "--no-renames", base, commit, "--", *sorted(paths)).stdout
+    return commit_diff(worktree, commit)
+
+
 def parent_of(worktree: Path, commit: str) -> str | None:
     result = _git(worktree, "rev-parse", "--verify", "-q", f"{commit}^", check=False)
     return result.stdout.strip() or None
@@ -127,6 +188,7 @@ def file_bytes(root: Path, commit: str, path: str) -> bytes | None:
     return result.stdout if result.returncode == 0 else None
 
 
+@_writes
 def commit_paths(root: Path, paths: list[str], message: str) -> str:
     """Commit only `paths` on the current branch, leaving everything else the user has staged
     or changed alone. Returns the new commit."""
@@ -135,6 +197,7 @@ def commit_paths(root: Path, paths: list[str], message: str) -> str:
     return head(root)
 
 
+@_writes
 def commit_all(worktree: Path, message: str) -> str:
     """Commit everything in the worktree (a checkpoint) and return the new commit."""
     _git(worktree, *EXCLUDES, "add", "-A")
@@ -146,12 +209,14 @@ def is_dirty(worktree: Path) -> bool:
     return bool(_git(worktree, *EXCLUDES, "status", "--porcelain").stdout.strip())
 
 
+@_writes
 def reset_to(worktree: Path, commit: str) -> None:
     """Discard every uncommitted change and untracked file, back to `commit`."""
     _git(worktree, "reset", "-q", "--hard", commit)
     _git(worktree, *EXCLUDES, "clean", "-fdq")
 
 
+@_writes
 def delete_branch(root: Path, branch: str) -> None:
     """Delete a branch (its worktree must already be removed)."""
     _git(root, "branch", "-D", branch, check=False)
@@ -167,6 +232,7 @@ class FileDiff:
 _STATUS = {"A": "added", "M": "modified", "D": "deleted", "T": "modified"}
 
 
+@_writes
 def diff(worktree: Path, base: str) -> list[FileDiff]:
     """Changes in the worktree (committed or not, tracked or new) relative to `base`."""
     _git(worktree, *EXCLUDES, "add", "-A")

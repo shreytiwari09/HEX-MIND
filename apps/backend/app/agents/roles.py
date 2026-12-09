@@ -174,15 +174,20 @@ Review this change for the task "{title}".
 Acceptance criteria:
 {_bullets(criteria)}
 
-Latest check result:
+Check results:
 {check_summary}
 
-Diff against the starting point:
+The checks are the project's own commands; each one's job is in its name (install, typecheck,
+lint, test, acceptance). Only test and acceptance run tests. An install, typecheck or lint check
+that exits 0 passed, even with no output. Do not fail the change for the choice of check
+commands unless the acceptance criteria require it.
+
+The diff is the whole change for this task:
 ```diff
 {diff}
 ```
 {_with_notes(instructions)}
-Judge from the diff and the check result above. Approve only if every criterion is met and
+Judge the diff against the acceptance criteria. Approve only if every criterion is met and
 the checks pass. Your final answer must be only a JSON object: {REVIEW_SCHEMA}"""
 
 

@@ -158,6 +158,16 @@ def _verdict(findings: list[Finding], unavailable: bool) -> str:
     return "needs_user" if unavailable else "pass"
 
 
+def _check_line(name: str, outcome: CheckOutcome) -> str:
+    """One line for the reviewer. Only `test` is judged on whether tests ran; the summary of
+    another check must not say it needs a test runner (a free model then asked for one on lint)."""
+    if name == "test":
+        return check_summary(outcome).splitlines()[0]
+    if outcome.exit_code is None:
+        return f"{name}: did not complete ({outcome.error})"
+    return f"{name}: " + ("passed" if outcome.passed else f"FAILED (exit {outcome.exit_code})")
+
+
 def _truncate(diff: str) -> str:
     if len(diff) <= MAX_DIFF_CHARS:
         return diff
@@ -196,7 +206,7 @@ async def run_scrutiny(
                 summary=outcome.output_tail[-OUTPUT_IN_REPORT:],
             )
         )
-        summaries.append(check_summary(outcome).splitlines()[0])
+        summaries.append(_check_line(name, outcome))
         passed = accepted(outcome) if name == "test" else outcome.passed
         if not passed:
             findings.append(
@@ -237,7 +247,7 @@ async def _review_feature(
     vc: ValidationContext, feature: FeatureSnap, check_line: str
 ) -> tuple[roles.ReviewResult, bool]:
     assert feature.commit is not None
-    diff = await run_in_threadpool(git.commit_diff, vc.worktree, feature.commit)
+    diff = await run_in_threadpool(git.feature_diff, vc.worktree, feature.commit, feature.key)
     prompt = roles.reviewer_prompt(
         title=feature.title,
         criteria=feature.expected_behavior,

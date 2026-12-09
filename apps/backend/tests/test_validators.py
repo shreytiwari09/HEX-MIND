@@ -389,3 +389,26 @@ async def test_a_validator_the_build_does_not_have_does_not_block_or_pass_a_mile
     assert (await load(app, mission["id"]))[0].status == "completed"
     assert set((await milestone_statuses(app)).values()) == {"completed"}  # never "passed"
     assert await reports(app, mission["id"]) == []
+
+
+def test_a_lint_check_that_exits_zero_is_not_described_as_needing_a_test_runner() -> None:
+    from app.missions.validators import _check_line
+    from app.sandbox.runner import CheckOutcome
+
+    quiet = CheckOutcome("lint", 0, 10, "")
+    assert _check_line("lint", quiet) == "lint: passed"
+    assert _check_line("typecheck", CheckOutcome("typecheck", 2, 10, "x")) == (
+        "typecheck: FAILED (exit 2)"
+    )
+    assert "NO tests running" in _check_line("test", CheckOutcome("test", 0, 10, ""))
+
+
+def test_the_reviewer_prompt_says_what_the_checks_and_the_diff_are() -> None:
+    from app.agents import roles
+
+    prompt = roles.reviewer_prompt(
+        title="t", criteria=["c"], diff="+x", check_summary="lint: passed"
+    )
+    assert "whole change" in prompt
+    assert "Only test and acceptance run tests" in prompt
+    assert "even with no output" in prompt
