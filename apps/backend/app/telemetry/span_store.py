@@ -1,4 +1,4 @@
-"""Persisting traces in Postgres so they render offline (PRD §14.2).
+"""Persisting traces in the SQLite database so they render offline (PRD §14.2).
 
 OpenTelemetry spans are created by the backend (agents, model calls, tool calls). This
 span processor writes every finished span to the `trace_spans` table, from a background thread so
@@ -11,17 +11,17 @@ text). So only attributes with an allow-listed name are kept, content-bearing na
 even inside an allowed prefix, string values are redacted for secrets and cut short.
 """
 
-import asyncio
 import json
 import logging
 import queue
+import sqlite3
 import threading
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-import asyncpg
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
 from opentelemetry.trace import StatusCode
 
@@ -101,19 +101,21 @@ def row_of(span: ReadableSpan) -> tuple[Any, ...] | None:
 
 
 INSERT = """
-INSERT INTO trace_spans
+INSERT OR IGNORE INTO trace_spans
     (trace_id, span_id, parent_span_id, name, start_ns, end_ns, status, status_message,
      attributes, run_id, started_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
-ON CONFLICT (trace_id, span_id) DO NOTHING
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
+BUSY_TIMEOUT_S = 30
 
 
-class PostgresSpanProcessor(SpanProcessor):
-    """Writes finished spans to Postgres from a background thread."""
+class SqliteSpanProcessor(SpanProcessor):
+    """Writes finished spans to the database file from a background thread, on its own plain
+    `sqlite3` connection (WAL mode: it waits its turn behind the app's writers, never blocks
+    them for long)."""
 
-    def __init__(self, database_url: str) -> None:
-        self._dsn = database_url.replace("postgresql+asyncpg://", "postgresql://")
+    def __init__(self, database_path: Path | str) -> None:
+        self._path = str(database_path)
         self._queue: queue.Queue[tuple[Any, ...] | None] = queue.Queue(QUEUE_SIZE)
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -162,24 +164,22 @@ class PostgresSpanProcessor(SpanProcessor):
     def _start(self) -> None:
         with self._lock:
             if self._thread is None:
-                self._thread = threading.Thread(target=self._run, name="span-store", daemon=True)
+                self._thread = threading.Thread(
+                    target=self._write_loop, name="span-store", daemon=True
+                )
                 self._thread.start()
 
-    def _run(self) -> None:
-        asyncio.run(self._write_loop())
-
-    async def _write_loop(self) -> None:
-        connection: asyncpg.Connection | None = None
-        loop = asyncio.get_running_loop()
+    def _write_loop(self) -> None:
+        connection: sqlite3.Connection | None = None
         stop = False
         while not stop:
-            batch: list[tuple[Any, ...]] = []
-            first = await loop.run_in_executor(None, self._next, FLUSH_S)
-            if first is None:
+            try:
+                first = self._queue.get(timeout=FLUSH_S)
+            except queue.Empty:
                 continue
-            if first == "stop":
+            if first is None:
                 break
-            batch.append(first)
+            batch = [first]
             while len(batch) < BATCH:
                 try:
                     item = self._queue.get_nowait()
@@ -190,16 +190,18 @@ class PostgresSpanProcessor(SpanProcessor):
                     break
                 batch.append(item)
             try:
-                if connection is None or connection.is_closed():
-                    connection = await asyncpg.connect(self._dsn, timeout=5)
-                await connection.executemany(INSERT, [self._params(r) for r in batch])
+                if connection is None:
+                    connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_S)
+                    connection.execute("PRAGMA synchronous=NORMAL")
+                with connection:  # commits, or rolls back if the insert fails
+                    connection.executemany(INSERT, [self._params(r) for r in batch])
                 self.written += len(batch)
             except Exception as exc:  # a span is diagnostics: never let it break anything
                 self.dropped += len(batch)
                 logger.debug("could not store %d span(s): %s", len(batch), exc)
                 if connection is not None:
                     try:
-                        await connection.close()
+                        connection.close()
                     except Exception:  # noqa: BLE001, S110
                         pass
                     connection = None
@@ -208,17 +210,12 @@ class PostgresSpanProcessor(SpanProcessor):
                     self._pending = max(0, self._pending - len(batch))
                     self._done.notify_all()
         if connection is not None:
-            await connection.close()
-
-    def _next(self, timeout: float) -> Any:
-        try:
-            item = self._queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-        return "stop" if item is None else item
+            connection.close()
 
     @staticmethod
     def _params(row: tuple[Any, ...]) -> tuple[Any, ...]:
+        """The values as the ORM stores them (models.py): a UUID as 32 hex digits, a time as UTC
+        text with microseconds."""
         trace_id, span_id, parent, name, start_ns, end_ns, status, message, attributes, run_id = row
         started = datetime.fromtimestamp(start_ns / 1e9, tz=UTC)
         return (
@@ -231,6 +228,6 @@ class PostgresSpanProcessor(SpanProcessor):
             status,
             message,
             attributes,
-            run_id,
-            started,
+            run_id.hex if run_id is not None else None,
+            started.strftime("%Y-%m-%d %H:%M:%S.%f"),
         )

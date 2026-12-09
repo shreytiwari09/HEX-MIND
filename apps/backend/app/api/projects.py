@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -6,7 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.api.deps import SessionDep, SettingsDep
 from app.api.schemas import (
@@ -66,7 +67,7 @@ async def open_project(body: ProjectCreate, session: SessionDep) -> Project:
         project = Project(name=workspace.name, workspace_path=str(workspace))
         session.add(project)
     project.git_enabled = git_enabled
-    project.updated_at = func.clock_timestamp()
+    project.updated_at = datetime.now(UTC)
     await session.flush()
     await session.refresh(project)
     return project
@@ -90,7 +91,7 @@ async def init_git(project_id: uuid.UUID, session: SessionDep) -> Project:
     except git.GitError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from None
     project.git_enabled = True
-    project.updated_at = func.clock_timestamp()
+    project.updated_at = datetime.now(UTC)
     await session.flush()
     await session.refresh(project)
     return project

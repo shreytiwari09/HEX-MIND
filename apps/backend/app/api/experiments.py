@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.agents import variants
 from app.api.deps import ServicesDep, SessionDep
+from app.db.session import release
 from app.evaluation import experiments as exp
 from app.evaluation import missions, results, safety
 
@@ -81,6 +82,7 @@ async def run_experiment(
             await variants.get(session, variant_id)
         except variants.VariantError as exc:
             raise HTTPException(exc.status_code, str(exc)) from None
+    await release(session)  # the sweep opens its own sessions
     sweeps = _sweeps(request)
     if any(s.state == "running" for s in sweeps.values()):
         raise HTTPException(status.HTTP_409_CONFLICT, "a sweep is already running")

@@ -2,6 +2,7 @@
 personas' instructions and skills, and the variant's id is on everything it does."""
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -278,7 +279,9 @@ async def test_the_pm_scopes_under_the_variant_and_its_calls_carry_the_id(
     assert "who plans in the fewest features possible" in prompt
     assert "## Skill:" not in prompt  # the PM's skills were turned off by the variant
     async with app.state.sessionmaker() as db:
-        calls = list(await db.scalars(select(LLMCall).where(LLMCall.run_id == session["run_id"])))
+        calls = list(
+            await db.scalars(select(LLMCall).where(LLMCall.run_id == uuid.UUID(session["run_id"])))
+        )
     assert calls and {c.variant_id for c in calls} == {"lean-pm"}
     mission = (await client.post(f"/api/scoping/{session['id']}/mission")).json()
     assert mission["variant_id"] == "lean-pm"  # the plan becomes a mission under the same variant

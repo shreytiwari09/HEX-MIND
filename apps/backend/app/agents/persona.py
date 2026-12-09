@@ -4,7 +4,7 @@ A persona is a profile, not code. Every job builds a fresh agent from one person
 `agents.build.build_agent`); personas share the same worker or validator code underneath.
 
 Built-in personas are YAML files in `agents/personas/`. A user can edit a built-in persona or
-create a custom one (stored in Postgres, every edit a new version, see `agents/store.py`); the
+create a custom one (stored in the database, every edit a new version, see `agents/store.py`); the
 stored ones overlay the built-in ones in this process (`set_overrides`). Each worker job
 carries a snapshot of its persona. `model` is the persona's
 model assignment (resolved in P4 from `model_assignments`). `skills` are names the skill registry

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // One-time setup for H.E.X Mind on macOS, Windows or Linux: `npm run setup`.
 // Checks the tools it needs, creates .env with fresh random secrets (never printed), installs
-// the desktop and backend dependencies, starts the database, applies migrations, pulls the
-// sandbox images, and writes the installed app's connection file (port and token only).
+// the desktop and backend dependencies, pulls the sandbox images, and writes the installed app's
+// connection file (port and token only). The database needs no step: the backend creates and
+// migrates its SQLite file when it starts.
 // Safe to run again: it never overwrites an existing .env.
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -48,13 +49,10 @@ if (existsSync(envPath)) {
   ok('.env already exists (left unchanged)')
 } else {
   const token = randomBytes(32).toString('base64url')
-  const dbPassword = randomBytes(18).toString('base64url')
   const env = readFileSync(join(root, '.env.example'), 'utf8')
     .replace(/^HEXMIND_API_TOKEN=.*$/m, `HEXMIND_API_TOKEN=${token}`)
-    .replace(/^HEXMIND_DB_PASSWORD=.*$/m, `HEXMIND_DB_PASSWORD=${dbPassword}`)
-    .replace(/^(HEXMIND_DATABASE_URL=postgresql\+asyncpg:\/\/hexmind:)[^@]*@/m, `$1${dbPassword}@`)
   writeFileSync(envPath, env, { mode: 0o600 })
-  ok('Created .env with a new access token and database password (add model keys in the app, not here)')
+  ok('Created .env with a new access token (add model keys in the app, not here)')
 }
 
 // Read only the two values the desktop app needs; nothing is printed.
@@ -74,13 +72,8 @@ say('Installing the backend (Python, through uv)…')
 if (!run('uv', ['--directory', 'apps/backend', 'sync'])) fail('uv sync failed (see above)')
 ok('Backend dependencies')
 
-// ---------- 4. Database ----------
-say('Starting the database (PostgreSQL in Docker)…')
-if (!run('docker', ['compose', 'up', '-d', '--wait'])) fail('The database did not start (see above)')
-if (!run('uv', ['--directory', 'apps/backend', 'run', 'alembic', 'upgrade', 'head'])) fail('Database migrations failed (see above)')
-ok('Database ready')
-
-// ---------- 5. Sandbox images ----------
+// ---------- 4. Sandbox images ----------
+// (There is no database step: the backend creates and migrates its SQLite file at startup.)
 if (!skipImages) {
   for (const image of SANDBOX_IMAGES) {
     say(`Pulling sandbox image ${image}…`)
@@ -89,7 +82,7 @@ if (!skipImages) {
   ok('Sandbox images')
 }
 
-// ---------- 6. Connection file for the installed app ----------
+// ---------- 5. Connection file for the installed app ----------
 // Same folder Electron calls appData on each system (see apps/desktop/src/main/connection.ts).
 const appData = windows
   ? process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')

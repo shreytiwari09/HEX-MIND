@@ -9,9 +9,10 @@ layer (deferred, D45).
 
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Float, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -55,70 +56,87 @@ async def scope_for(
     return Scope([r.id for r in rows], [r.run_id for r in rows])
 
 
-def _group(rows: Any, key_names: tuple[str, ...]) -> list[dict[str, Any]]:
+@dataclass
+class _Totals:
+    """What a set of model calls adds up to; the sums are made here so costs stay exact."""
+
+    calls: int = 0
+    failed: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost: Decimal | None = None  # None until a call with a known price is added
+    latency_ms: int = 0
+    replayed: int = 0
+
+    def add(self, call: Any) -> None:
+        self.calls += 1
+        self.failed += call.error is not None
+        self.input_tokens += call.input_tokens or 0
+        self.output_tokens += call.output_tokens or 0
+        if call.est_cost_usd is not None:
+            self.cost = (self.cost or Decimal(0)) + call.est_cost_usd
+        self.latency_ms += call.latency_ms
+        self.replayed += bool(call.replayed)
+
+    @property
+    def avg_latency_ms(self) -> float:
+        return self.latency_ms / self.calls if self.calls else 0.0
+
+
+def _by_cost(groups: dict[Any, _Totals]) -> list[tuple[Any, _Totals]]:
+    """Dearest first; groups with no known price last."""
+    return sorted(groups.items(), key=lambda kv: (kv[1].cost is None, -(kv[1].cost or 0)))
+
+
+def _group(groups: list[tuple[Any, _Totals]], key_names: tuple[str, ...]) -> list[dict[str, Any]]:
     out = []
-    for r in rows:
+    for key, t in groups:
+        key = key if isinstance(key, tuple) else (key,)
         out.append(
             {
-                **{k: getattr(r, k) for k in key_names},
-                "calls": r.calls,
-                "failed": r.failed,
-                "input_tokens": int(r.input_tokens or 0),
-                "output_tokens": int(r.output_tokens or 0),
-                "cost_usd": _num(r.cost),
-                "avg_latency_ms": round(_num(r.latency)),
+                **dict(zip(key_names, key, strict=True)),
+                "calls": t.calls,
+                "failed": t.failed,
+                "input_tokens": t.input_tokens,
+                "output_tokens": t.output_tokens,
+                "cost_usd": _num(t.cost),
+                "avg_latency_ms": round(t.avg_latency_ms),
             }
         )
     return out
 
 
-def _call_columns() -> list[Any]:
-    return [
-        func.count().label("calls"),
-        func.count().filter(LLMCall.error.is_not(None)).label("failed"),
-        func.sum(LLMCall.input_tokens).label("input_tokens"),
-        func.sum(LLMCall.output_tokens).label("output_tokens"),
-        func.sum(LLMCall.est_cost_usd).label("cost"),
-        func.avg(LLMCall.latency_ms).label("latency"),
-        func.count().filter(LLMCall.replayed.is_(True)).label("replayed"),
-    ]
+def percentile(values: list[int], p: float) -> float | None:
+    """Linear interpolation between the closest ranks (what SQL's percentile_cont does)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    position = p * (len(ordered) - 1)
+    low = int(position)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
 
 
 async def compute(session: AsyncSession, scope: Scope) -> dict[str, Any]:
     runs = scope.run_ids
-    # ---- model calls
-    total = (await session.execute(select(*_call_columns()).where(LLMCall.run_id.in_(runs)))).one()
-    percentiles = (
-        await session.execute(
-            select(
-                func.percentile_cont(0.5).within_group(LLMCall.latency_ms).cast(Float),
-                func.percentile_cont(0.95).within_group(LLMCall.latency_ms).cast(Float),
-            ).where(LLMCall.run_id.in_(runs), LLMCall.error.is_(None))
+    # ---- model calls (summed here, not in SQL: costs are exact decimals)
+    calls = (await session.scalars(select(LLMCall).where(LLMCall.run_id.in_(runs)))).all()
+    total = _Totals()
+    persona_totals: dict[Any, _Totals] = {}
+    model_totals: dict[Any, _Totals] = {}
+    cost_by_run: dict[uuid.UUID, Decimal] = {}
+    for call in calls:
+        total.add(call)
+        persona_totals.setdefault(call.persona_id, _Totals()).add(call)
+        model_totals.setdefault((call.provider, call.model), _Totals()).add(call)
+        cost_by_run[call.run_id] = cost_by_run.get(call.run_id, Decimal(0)) + (
+            call.est_cost_usd or Decimal(0)
         )
-    ).one()
-    unpriced = await session.scalar(
-        select(func.count()).where(
-            LLMCall.run_id.in_(runs), LLMCall.error.is_(None), LLMCall.est_cost_usd.is_(None)
-        )
-    )
-    by_persona = (
-        await session.execute(
-            select(LLMCall.persona_id.label("persona"), *_call_columns())
-            .where(LLMCall.run_id.in_(runs))
-            .group_by(LLMCall.persona_id)
-            .order_by(func.sum(LLMCall.est_cost_usd).desc().nulls_last())
-        )
-    ).all()
-    by_model = (
-        await session.execute(
-            select(
-                LLMCall.provider.label("provider"), LLMCall.model.label("model"), *_call_columns()
-            )
-            .where(LLMCall.run_id.in_(runs))
-            .group_by(LLMCall.provider, LLMCall.model)
-            .order_by(func.sum(LLMCall.est_cost_usd).desc().nulls_last())
-        )
-    ).all()
+    answered = [c.latency_ms for c in calls if c.error is None]
+    percentiles = (percentile(answered, 0.5), percentile(answered, 0.95))
+    unpriced = sum(1 for c in calls if c.error is None and c.est_cost_usd is None)
+    by_persona = _by_cost(persona_totals)
+    by_model = _by_cost(model_totals)
 
     # ---- the missions themselves
     missions = list(await session.scalars(select(Mission).where(Mission.id.in_(scope.mission_ids))))
@@ -130,15 +148,6 @@ async def compute(session: AsyncSession, scope: Scope) -> dict[str, Any]:
         for m in missions
         if m.started_at and m.finished_at
     ]
-    cost_by_run = dict(
-        (
-            await session.execute(
-                select(LLMCall.run_id, func.sum(LLMCall.est_cost_usd))
-                .where(LLMCall.run_id.in_(runs))
-                .group_by(LLMCall.run_id)
-            )
-        ).all()
-    )
     by_variant: dict[str | None, dict[str, Any]] = {}
     for m in missions:
         entry = by_variant.setdefault(
@@ -231,7 +240,7 @@ async def compute(session: AsyncSession, scope: Scope) -> dict[str, Any]:
             "cost_usd": _num(total.cost),
             "replayed": int(total.replayed or 0),  # answered from the response cache (D60)
             "without_cost": int(unpriced or 0),  # answered, but no price known (e.g. local models)
-            "avg_latency_ms": round(_num(total.latency)),
+            "avg_latency_ms": round(total.avg_latency_ms),
             "p50_latency_ms": round(percentiles[0]) if percentiles[0] is not None else None,
             "p95_latency_ms": round(percentiles[1]) if percentiles[1] is not None else None,
         },

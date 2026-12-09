@@ -1,3 +1,4 @@
+import uuid
 from pathlib import Path
 
 import httpx
@@ -127,7 +128,7 @@ async def test_edit_starts_linked_runs(
 
     async with app.state.sessionmaker() as session:
         decision = await session.scalar(
-            select(RouterDecision).where(RouterDecision.run_id == run1["id"])
+            select(RouterDecision).where(RouterDecision.run_id == uuid.UUID(run1["id"]))
         )
         assert decision is not None
 
@@ -238,7 +239,7 @@ async def test_summary_folds_old_messages(
         await app.state.services.background.wait_all()
 
     async with app.state.sessionmaker() as session:
-        conversation = await session.get(Conversation, conversation_id)
+        conversation = await session.get(Conversation, uuid.UUID(conversation_id))
         assert conversation is not None
         assert conversation.summary == "They discussed the todo app."
         assert conversation.summary_message_count == 4

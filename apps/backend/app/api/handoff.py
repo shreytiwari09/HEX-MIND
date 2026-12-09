@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import SessionDep
 from app.db.models import Project
+from app.db.session import release
 from app.handoff import prepare as preparing
 from app.handoff import publish as publishing
 from app.sandbox.contract import load_contract
@@ -49,6 +50,7 @@ async def _root(session: SessionDep, project_id: uuid.UUID) -> Path:
     if project is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
     root = Path(project.workspace_path)
+    await release(session)  # git and `gh` follow: do not hold the database for them
     if not await run_in_threadpool(git.is_repo, root):
         raise HTTPException(status.HTTP_409_CONFLICT, "initialize Git for this project first")
     return root

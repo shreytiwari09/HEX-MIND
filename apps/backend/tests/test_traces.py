@@ -1,4 +1,4 @@
-"""Traces kept in Postgres (PRD §14.2): finished spans are stored sanitised, in the background,
+"""Traces kept in the database (PRD §14.2): finished spans are stored sanitised, in the background,
 and served as a tree. A span that cannot be written never affects the work it describes."""
 
 import json
@@ -17,14 +17,17 @@ from sqlalchemy import select, text
 from app.api.traces import kind_of
 from app.config import Settings
 from app.db.models import Project, Run, TraceSpan
+from app.db.session import sqlite_path
 from app.sandbox.runner import docker_available
-from app.telemetry.span_store import PostgresSpanProcessor, clean_attributes, is_content
+from app.telemetry.span_store import SqliteSpanProcessor, clean_attributes, is_content
 from tests.conftest import ScriptedAdapter, use_adapter
 from tests.test_mission_runner import PLAN, Script, approve, finish, load, new_mission
 from tests.test_validators import Validators
 
 needs_docker = pytest.mark.skipif(not docker_available()[0], reason="Docker unavailable")
 KEY = "sk-abcdefghijklmnopqrstuvwxyz123456"
+# A file in a folder that does not exist: opening it fails, as an unreachable database would.
+UNWRITABLE = Path("/nonexistent-hexmind-folder/none.db")
 
 
 # ---------- what may be stored ----------
@@ -92,7 +95,7 @@ def test_only_allow_listed_non_content_attributes_are_kept_and_cleaned() -> None
 # ---------- the processor ----------
 
 
-def provider_with(processor: PostgresSpanProcessor) -> TracerProvider:
+def provider_with(processor: SqliteSpanProcessor) -> TracerProvider:
     provider = TracerProvider()
     provider.add_span_processor(processor)
     return provider
@@ -106,7 +109,7 @@ async def stored(app: FastAPI) -> list[TraceSpan]:
 async def test_finished_spans_are_stored_with_their_tree_status_and_sanitised_attributes(
     app: FastAPI, settings: Settings
 ) -> None:
-    processor = PostgresSpanProcessor(settings.database_url)
+    processor = SqliteSpanProcessor(sqlite_path(settings.database_url))
     tracer = provider_with(processor).get_tracer("test")
     run_id = uuid.uuid4()
 
@@ -150,7 +153,7 @@ async def test_finished_spans_are_stored_with_their_tree_status_and_sanitised_at
 async def test_a_bad_run_id_is_stored_as_none_and_a_span_is_stored_once(
     app: FastAPI, settings: Settings
 ) -> None:
-    processor = PostgresSpanProcessor(settings.database_url)
+    processor = SqliteSpanProcessor(sqlite_path(settings.database_url))
     tracer = provider_with(processor).get_tracer("test")
 
     with tracer.start_as_current_span("one") as span:
@@ -163,7 +166,7 @@ async def test_a_bad_run_id_is_stored_as_none_and_a_span_is_stored_once(
             text(
                 "INSERT INTO trace_spans (trace_id, span_id, name, start_ns, end_ns, "
                 "started_at, status, attributes) "
-                "VALUES (:t, :s, 'dup', 1, 2, now(), 'ok', '{}'::jsonb) ON CONFLICT DO NOTHING"
+                "VALUES (:t, :s, 'dup', 1, 2, datetime('now'), 'ok', '{}') ON CONFLICT DO NOTHING"
             ),
             {"t": row.trace_id, "s": row.span_id},
         )
@@ -172,8 +175,8 @@ async def test_a_bad_run_id_is_stored_as_none_and_a_span_is_stored_once(
     assert [(r.name, r.run_id) for r in rows] == [("one", None)]
 
 
-def test_a_database_that_cannot_be_reached_never_breaks_the_work_it_traces() -> None:
-    processor = PostgresSpanProcessor("postgresql://nobody:nothing@127.0.0.1:1/none")
+def test_a_database_that_cannot_be_written_never_breaks_the_work_it_traces() -> None:
+    processor = SqliteSpanProcessor(UNWRITABLE)
     tracer = provider_with(processor).get_tracer("test")
 
     for number in range(5):
@@ -186,7 +189,7 @@ def test_a_database_that_cannot_be_reached_never_breaks_the_work_it_traces() -> 
 
 def test_the_queue_never_grows_without_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.telemetry.span_store.QUEUE_SIZE", 2)
-    processor = PostgresSpanProcessor("postgresql://nobody:nothing@127.0.0.1:1/none")
+    processor = SqliteSpanProcessor(UNWRITABLE)
     processor._start = lambda: None  # type: ignore[method-assign]  # no writer: the queue fills
     import queue as queue_module
 
@@ -214,8 +217,8 @@ def span_row(
     **attributes: Any,
 ) -> dict[str, Any]:
     return {
-        "t": trace, "s": span, "p": parent, "n": name, "a": start, "b": end, "r": run,
-        "x": json.dumps(attributes),
+        "t": trace, "s": span, "p": parent, "n": name, "a": start, "b": end,
+        "r": run.hex if run else None, "x": json.dumps(attributes),
     }  # fmt: skip
 
 
@@ -226,7 +229,7 @@ async def seed(app: FastAPI, rows: list[dict[str, Any]]) -> None:
                 text(
                     "INSERT INTO trace_spans (trace_id, span_id, parent_span_id, name, "
                     "start_ns, end_ns, started_at, status, attributes, run_id) "
-                    "VALUES (:t, :s, :p, :n, :a, :b, now(), 'ok', CAST(:x AS jsonb), :r)"
+                    "VALUES (:t, :s, :p, :n, :a, :b, datetime('now'), 'ok', :x, :r)"
                 ),
                 row,
             )

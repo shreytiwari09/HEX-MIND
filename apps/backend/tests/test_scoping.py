@@ -2,6 +2,7 @@
 Models are scripted; the sessions, runs, worktrees and missions are real."""
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -81,8 +82,10 @@ async def test_the_pm_asks_questions_first_and_its_calls_are_logged_on_the_sessi
         assert f"- {persona} (" in prompt
     # The PM's model call belongs to the session's own run, for the PM persona.
     async with app.state.sessionmaker() as db:
-        calls = list(await db.scalars(select(LLMCall).where(LLMCall.run_id == session["run_id"])))
-        events = await list_events(db, session["run_id"])
+        calls = list(
+            await db.scalars(select(LLMCall).where(LLMCall.run_id == uuid.UUID(session["run_id"])))
+        )
+        events = await list_events(db, uuid.UUID(session["run_id"]))
     assert [c.persona_id for c in calls] == ["pm"] and "run_created" in [e.type for e in events]
 
 

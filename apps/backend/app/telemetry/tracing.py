@@ -2,7 +2,7 @@
 calls and tool calls on the global tracer provider.
 
 Spans are exported to a collector when `HEXMIND_OTLP_ENDPOINT` is set (e.g. the Jaeger in
-docker-compose.yml: `docker compose --profile observability up -d`), and always kept in Postgres
+docker-compose.yml: `docker compose --profile observability up -d`), and always kept in the database
 (`trace_spans`, telemetry/span_store.py) so the app can show traces with no collector at all.
 """
 
@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from app.config import Settings
+from app.db.session import sqlite_path
 
 _provider: TracerProvider | None = None
 
@@ -26,10 +27,11 @@ def setup_tracing(settings: Settings) -> TracerProvider:
         else:
             _provider = TracerProvider(resource=Resource.create({"service.name": "hexmind"}))
             trace.set_tracer_provider(_provider)
-        if settings.store_traces:
-            from app.telemetry.span_store import PostgresSpanProcessor
+        database_file = sqlite_path(settings.database_url)
+        if settings.store_traces and database_file is not None:
+            from app.telemetry.span_store import SqliteSpanProcessor
 
-            add_span_processor(PostgresSpanProcessor(settings.database_url))
+            add_span_processor(SqliteSpanProcessor(database_file))
         if settings.otlp_endpoint:
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 

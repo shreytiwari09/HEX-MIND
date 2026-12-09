@@ -1,3 +1,4 @@
+import logging
 import os
 
 # LangChain (used by LangGraph) can send traces to LangSmith. Nothing leaves this machine, so
@@ -10,7 +11,7 @@ from ipaddress import ip_address  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Literal  # noqa: E402
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator  # noqa: E402
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator  # noqa: E402
 from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402
 
 # apps/backend/app/config.py -> repository root
@@ -24,6 +25,9 @@ DEFAULT_DATA_DIR = (
 
 
 INSTALLED_APP_ORIGIN = "app://hexmind"
+DATABASE_FILE_NAME = "hexmind.db"
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -41,7 +45,8 @@ class Settings(BaseSettings):
         always allowed, so an older .env listing only the dev server keeps working."""
         return value if INSTALLED_APP_ORIGIN in value else [*value, INSTALLED_APP_ORIGIN]
 
-    database_url: str = "postgresql+asyncpg://hexmind:hexmind@127.0.0.1:5433/hexmind"
+    # SQLite (PRD D90). Empty means `hexmind.db` in the data dir; see `_sqlite_database`.
+    database_url: str = ""
 
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5-coder:7b"
@@ -121,8 +126,22 @@ class Settings(BaseSettings):
 
     # OpenTelemetry: OTLP/HTTP traces endpoint, e.g. http://127.0.0.1:4318/v1/traces.
     otlp_endpoint: str | None = None
-    # Keep finished spans in Postgres so traces render offline (sanitised: no prompts or secrets).
+    # Keep finished spans in the database so traces render offline (sanitised: no prompts or
+    # secrets).
     store_traces: bool = True
+
+    @model_validator(mode="after")
+    def _sqlite_database(self) -> "Settings":
+        """The database is one SQLite file in the data dir. An older `.env` may still point at
+        PostgreSQL (the setup of earlier versions wrote that URL): it is ignored, with a warning,
+        and the old data is not migrated."""
+        url = self.database_url.strip()
+        default = f"sqlite+aiosqlite:///{(self.data_dir / DATABASE_FILE_NAME).as_posix()}"
+        if url.startswith("postgres"):
+            logger.warning("PostgreSQL is no longer used; using SQLite at %s", default)
+            url = ""
+        self.database_url = url or default
+        return self
 
     @field_validator("host")
     @classmethod

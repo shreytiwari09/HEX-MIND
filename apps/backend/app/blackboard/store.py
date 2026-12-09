@@ -1,22 +1,23 @@
-"""Blackboard (plan §3.3, §4.4): PostgreSQL-backed shared task state for the worker swarm.
+"""Blackboard (plan §3.3, §4.4): database-backed shared task state for the worker swarm.
 
 Lifecycle:
     pending -> claimed -> running -> review -> completed
     running/review -> changes_requested -> pending (retry)        attempts < max_attempts
     any open state -> failed | blocked                             (dependents become blocked)
 
-Claims are atomic. `claim_next` locks the run row (serializing claimers of the same run, which
-the file-disjointness check needs) and selects with FOR UPDATE SKIP LOCKED. Expired leases are
-returned to `pending` by `reap_expired_leases`.
+Claims are atomic: every transaction holds SQLite's write lock from its first statement until it
+commits (db/session.py), so two claimers never see the same pending task, and the
+file-disjointness check cannot race. Expired leases are returned to `pending` by
+`reap_expired_leases`.
 """
 
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Run, Task, TaskDependency
+from app.db.models import Task, TaskDependency
 from app.events.log import EventType, append_event
 
 OPEN_STATUSES = ("pending", "claimed", "running", "review", "changes_requested")
@@ -94,46 +95,54 @@ async def add_task(
     return task
 
 
-_CLAIM_NEXT = text(
-    """
-    UPDATE tasks SET status = 'claimed', claimed_by = :worker, claimed_at = now(),
-           lease_expires_at = now() + make_interval(secs => :lease_s),
-           attempts = attempts + 1, updated_at = clock_timestamp()
-    WHERE id = (
-        SELECT t.id FROM tasks t
-        WHERE t.run_id = :run_id AND t.status = 'pending'
-          AND NOT EXISTS (
-              SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on
-              WHERE d.task_id = t.id AND p.status <> 'completed')
-          AND NOT EXISTS (
-              SELECT 1 FROM tasks o
-              WHERE o.run_id = t.run_id AND o.id <> t.id
-                AND o.status IN ('claimed', 'running', 'review', 'changes_requested')
-                AND o.target_files ?| ARRAY(SELECT jsonb_array_elements_text(t.target_files)))
-        ORDER BY t.priority DESC, t.created_at
-        FOR UPDATE SKIP LOCKED
-        LIMIT 1)
-    RETURNING id
-    """
-)
+HELD_STATUSES = ("claimed", "running", "review", "changes_requested")
 
 
 async def claim_next(
     session: AsyncSession, run_id: uuid.UUID, worker: str, *, lease: timedelta = DEFAULT_LEASE
 ) -> Task | None:
     """Atomically claim the next runnable task: pending, dependencies completed, and no
-    overlapping target files with a task another worker holds."""
-    # Serialize claimers of this run so two workers can't both pass the overlap check.
-    await session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
-    task_id = (
-        await session.execute(
-            _CLAIM_NEXT, {"run_id": run_id, "worker": worker, "lease_s": lease.total_seconds()}
+    overlapping target files with a task another worker holds. Highest priority first, then
+    oldest."""
+    pending = list(
+        await session.scalars(
+            select(Task)
+            .where(Task.run_id == run_id, Task.status == "pending")
+            .order_by(Task.priority.desc(), Task.created_at)
+            .execution_options(populate_existing=True)
         )
-    ).scalar_one_or_none()
-    if task_id is None:
+    )
+    if not pending:
         return None
-    task = await session.get(Task, task_id, populate_existing=True)
-    assert task is not None
+    waiting_on_dependency = set(
+        await session.scalars(
+            select(TaskDependency.task_id)
+            .join(Task, Task.id == TaskDependency.depends_on)
+            .where(TaskDependency.task_id.in_([t.id for t in pending]), Task.status != "completed")
+        )
+    )
+    held_files: set[str] = set()
+    for held in await session.scalars(
+        select(Task.target_files).where(Task.run_id == run_id, Task.status.in_(HELD_STATUSES))
+    ):
+        held_files.update(held or [])
+    task = next(
+        (
+            t
+            for t in pending
+            if t.id not in waiting_on_dependency and held_files.isdisjoint(t.target_files or [])
+        ),
+        None,
+    )
+    if task is None:
+        return None
+    now = datetime.now(UTC)
+    task.status = "claimed"
+    task.claimed_by = worker
+    task.claimed_at = now
+    task.lease_expires_at = now + lease
+    task.attempts += 1
+    await session.flush()
     await append_event(
         session,
         run_id,
@@ -152,7 +161,7 @@ async def claim_task(
     task = await session.get(Task, task_id)
     if task is None:
         return None
-    await session.execute(select(Run.id).where(Run.id == task.run_id).with_for_update())
+    now = datetime.now(UTC)
     claimed = (
         await session.execute(
             update(Task)
@@ -160,8 +169,8 @@ async def claim_task(
             .values(
                 status="claimed",
                 claimed_by=worker,
-                claimed_at=func.now(),
-                lease_expires_at=func.now() + lease,
+                claimed_at=now,
+                lease_expires_at=now + lease,
                 attempts=Task.attempts + 1,
             )
             .returning(Task.id)
@@ -185,7 +194,7 @@ async def transition(
     session: AsyncSession, task_id: uuid.UUID, to: str, *, worker: str | None = None
 ) -> Task:
     """Move a task to a new status, enforcing the lifecycle."""
-    task = await session.scalar(select(Task).where(Task.id == task_id).with_for_update())
+    task = await session.scalar(select(Task).where(Task.id == task_id))
     if task is None:
         raise LookupError("task not found")
     if to not in ALLOWED_TRANSITIONS.get(task.status, set()):
@@ -204,7 +213,7 @@ async def transition(
 
 async def request_changes(session: AsyncSession, task_id: uuid.UUID, findings: str) -> Task:
     """Send a reviewed task back for another attempt, or block it when attempts are used up."""
-    task = await session.scalar(select(Task).where(Task.id == task_id).with_for_update())
+    task = await session.scalar(select(Task).where(Task.id == task_id))
     if task is None:
         raise LookupError("task not found")
     if task.attempts >= task.max_attempts:
@@ -245,13 +254,11 @@ async def reap_expired_leases(session: AsyncSession, run_id: uuid.UUID) -> list[
     """Return tasks whose worker lease expired to `pending`, or block them when out of attempts."""
     expired = list(
         await session.scalars(
-            select(Task)
-            .where(
+            select(Task).where(
                 Task.run_id == run_id,
                 Task.status.in_(("claimed", "running", "review")),
-                Task.lease_expires_at < func.now(),
+                Task.lease_expires_at < datetime.now(UTC),
             )
-            .with_for_update(skip_locked=True)
         )
     )
     for task in expired:
@@ -286,7 +293,7 @@ async def renew_lease(
             Task.claimed_by == worker,
             Task.status.in_(("claimed", "running", "review", "changes_requested")),
         )
-        .values(lease_expires_at=func.now() + lease)
+        .values(lease_expires_at=datetime.now(UTC) + lease)
         .returning(Task.id)
     )
     return renewed.scalar_one_or_none() is not None

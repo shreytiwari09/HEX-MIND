@@ -1,6 +1,6 @@
 """The mission folder: `.hex/mission/` in the mission worktree (PRD §9.2).
 
-Agents read and write these plain files and git versions them with the code. Postgres holds the
+Agents read and write these plain files and git versions them with the code. The database holds the
 scheduling state; this module renders it. `features.json` is always written from database
 state, never read back as the source of truth.
 """

@@ -150,7 +150,7 @@ async def run_graph(
     recursion_limit: int | None = None,
     kind: str = "graph",
 ) -> dict[str, Any]:
-    """Run a compiled graph once, in memory (PostgreSQL stays the source of truth), with the
+    """Run a compiled graph once, in memory (the database stays the source of truth), with the
     TelemetryHub's callbacks attached. Returns the final graph state."""
     handler = telemetry.handler(task_id=task_id, parent=parent) if telemetry else None
     config: dict[str, Any] = {
@@ -195,7 +195,7 @@ async def run_subgraph(
 
 
 class EmptyState(TypedDict, total=False):
-    """For graphs that keep their working state in Python objects; Postgres is the source of
+    """For graphs that keep their working state in Python objects; the database is the source of
     truth."""
 
 

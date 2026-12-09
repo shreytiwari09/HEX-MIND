@@ -29,7 +29,7 @@ from app.events.log import list_events
 router = APIRouter(tags=["stream"])
 
 AUTH_TIMEOUT_S = 5.0
-SAFETY_POLL_S = 5.0  # re-check even without a wake-up, in case the hub lost its connection
+SAFETY_POLL_S = 2.0  # re-check even without a wake-up, in case one was missed
 BATCH = 500
 
 UNAUTHORIZED = 4401

@@ -1,26 +1,23 @@
 """Backend test fixtures.
 
-Database tests run against the `hexmind_test` database from docker-compose (port 5433). The
-schema is rebuilt from the Alembic migrations once per session, so the migrations themselves
-are exercised, and tables are truncated before each test.
+Database tests run against a throwaway SQLite file. Its schema is built from the Alembic
+migration once per session, so the migration itself is exercised, and every table is emptied
+before each test.
 """
 
-import asyncio
 import json
-import os
+import tempfile
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import httpx
 import pytest
-from alembic.config import Config
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from alembic import command
 from app.agents.persona import set_overrides
 from app.config import Settings
+from app.db.migrate import upgrade_to_head
 from app.db.models import Base
 from app.main import create_app
 from app.providers.base import Completion, LLMRequest, ProviderHealth
@@ -29,38 +26,24 @@ from app.workspace import git
 
 TOKEN = "test-token-0123456789abcdef"
 ORIGIN = "http://localhost:5173"
-TEST_DATABASE_URL = os.environ.get(
-    "HEXMIND_TEST_DATABASE_URL",
-    "postgresql+asyncpg://hexmind:hexmind@127.0.0.1:5433/hexmind_test",
-)
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-
-
-async def _reset_schema() -> None:
-    engine = create_async_engine(TEST_DATABASE_URL)
-    async with engine.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-    await engine.dispose()
 
 
 @pytest.fixture(scope="session")
 def migrated_database() -> str:
-    asyncio.run(_reset_schema())
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
-    config.attributes["database_url"] = TEST_DATABASE_URL
-    config.attributes["configure_logger"] = False
-    command.upgrade(config, "head")
-    return TEST_DATABASE_URL
+    folder = Path(tempfile.mkdtemp(prefix="hexmind-test-db-"))
+    url = f"sqlite+aiosqlite:///{(folder / 'hexmind_test.db').as_posix()}"
+    upgrade_to_head(url)
+    return url
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
+def settings(tmp_path: Path, migrated_database: str) -> Settings:
     return Settings(
         api_token=TOKEN,
         data_dir=tmp_path / "data",
         cors_origins=[ORIGIN],
-        database_url=TEST_DATABASE_URL,
+        database_url=migrated_database,
         # Nothing listens on the discard port: the real Ollama is never used by default.
         ollama_url="http://127.0.0.1:9",
         review_retry_delays_s=[0.0],
@@ -72,11 +55,11 @@ def settings(tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
-async def app(migrated_database: str, settings: Settings) -> AsyncIterator[FastAPI]:
+async def app(settings: Settings) -> AsyncIterator[FastAPI]:
     app = create_app(settings)
-    tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with app.state.engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
+        for table in reversed(Base.metadata.sorted_tables):  # children before their parents
+            await conn.execute(text(f'DELETE FROM "{table.name}"'))
     set_overrides({})  # no edited or custom personas leak between tests
     yield app
     set_overrides({})

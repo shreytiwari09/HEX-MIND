@@ -2,10 +2,9 @@ import asyncio
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-from sqlalchemy import func
 
 from app.context.summary import maybe_update_summary
 from app.db.models import Conversation, Message
@@ -86,7 +85,7 @@ class ChatService:
             session.add(user_message)
             if conversation.title == DEFAULT_TITLE:
                 conversation.title = _title(content)
-            conversation.updated_at = func.clock_timestamp()
+            conversation.updated_at = datetime.now(UTC)
             await session.flush()
             project_id = conversation.project_id
 

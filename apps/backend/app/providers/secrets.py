@@ -1,7 +1,7 @@
 """Where API keys live (PRD §10.2, §13.3).
 
 Keys are kept in the operating system's keychain (macOS Keychain, Windows Credential Manager,
-Linux Secret Service). Postgres stores only a reference (`key_ref`). A key is never returned by
+Linux Secret Service). The database stores only a reference (`key_ref`). A key is never returned by
 the API, logged, put in an event or trace, committed, or mounted into the sandbox. If the system
 has no usable keychain the store fails closed with a clear error; it never falls back to a
 plain-text file.

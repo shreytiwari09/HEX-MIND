@@ -27,7 +27,9 @@ import json
 import logging
 import re
 import uuid
+from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -43,6 +45,7 @@ from app.agents.mcp_bridge import McpWorkspace
 from app.agents.persona import Persona, UnknownPersona, get_persona
 from app.agents.requests import PersonaRequest
 from app.agents.variants import Variant
+from app.db import money
 from app.db.models import (
     AgentEvent,
     CheckResult,
@@ -417,7 +420,7 @@ class MissionRunner:
                     .order_by(HandoffRow.created_at)
                 )
             ]
-            started = await session.scalar(select(func.clock_timestamp()))
+            started = datetime.now(UTC)
             await service.sync_mission_folder(session, mission, self.worktree)
             criteria = self._criteria_for(mission, key)
         before = await run_in_threadpool(git.head, self.worktree)
@@ -718,26 +721,25 @@ class MissionRunner:
                     select(
                         LLMCall.provider,
                         LLMCall.model,
-                        func.count(),
-                        func.coalesce(func.sum(LLMCall.input_tokens), 0),
-                        func.coalesce(func.sum(LLMCall.output_tokens), 0),
-                        func.coalesce(func.sum(LLMCall.est_cost_usd), 0),
-                    )
-                    .where(
+                        LLMCall.input_tokens,
+                        LLMCall.output_tokens,
+                        LLMCall.est_cost_usd,
+                    ).where(
                         LLMCall.run_id == self.run_id,
                         LLMCall.created_at >= since,
                         LLMCall.error.is_(None),
                     )
-                    .group_by(LLMCall.provider, LLMCall.model)
-                    .order_by(func.count().desc())
                 )
             ).all()
-        models = ", ".join(f"{provider}:{model}" for provider, model, *_ in rows)
+        calls_by_model = Counter((r.provider, r.model) for r in rows)  # sums here: exact money
+        models = ", ".join(
+            f"{provider}:{model}" for (provider, model), _ in calls_by_model.most_common()
+        )
         return (
             models or "none recorded",
-            sum(int(r[3]) for r in rows),
-            sum(int(r[4]) for r in rows),
-            sum((Decimal(r[5]) for r in rows), Decimal(0)),
+            sum(r.input_tokens or 0 for r in rows),
+            sum(r.output_tokens or 0 for r in rows),
+            money.total(r.est_cost_usd for r in rows),
         )
 
     async def _budget_stops(self, key: str) -> bool:

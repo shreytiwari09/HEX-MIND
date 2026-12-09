@@ -340,13 +340,14 @@ async def test_missions_are_counted_by_status_and_variant_with_their_cost(
         await session.execute(
             text(
                 "UPDATE missions SET status = 'completed', "
-                "started_at = now() - interval '90 seconds', finished_at = now() WHERE id = :m"
+                "started_at = datetime('now', '-90 seconds'), finished_at = datetime('now') "
+                "WHERE id = :m"
             ),
-            {"m": uuid.UUID(made[1]["id"])},
+            {"m": uuid.UUID(made[1]["id"]).hex},
         )
         await session.execute(
             text("UPDATE missions SET status = 'failed' WHERE id = :m"),
-            {"m": uuid.UUID(made[2]["id"])},
+            {"m": uuid.UUID(made[2]["id"]).hex},
         )
 
     body = await metrics(client, project_id=project["id"])

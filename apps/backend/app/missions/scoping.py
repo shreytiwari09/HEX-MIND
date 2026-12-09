@@ -31,6 +31,7 @@ from app.agents.variants import Variant, apply
 from app.config import Settings
 from app.context.project_notes import project_instructions
 from app.db.models import Mission, Project, Run, ScopingSession
+from app.db.session import release
 from app.events.log import EventType, append_event
 from app.guardrails.injection import mark
 from app.missions import service
@@ -436,9 +437,7 @@ async def start(
 
 
 async def _load(session: AsyncSession, scoping_id: uuid.UUID) -> tuple[ScopingSession, Project]:
-    scoping = await session.scalar(
-        select(ScopingSession).where(ScopingSession.id == scoping_id).with_for_update()
-    )
+    scoping = await session.scalar(select(ScopingSession).where(ScopingSession.id == scoping_id))
     if scoping is None:
         raise LookupError("scoping session not found")
     project = await session.get(Project, scoping.project_id)
@@ -460,6 +459,7 @@ async def reply(
     scoping.messages = [*scoping.messages, {"role": "user", "content": content, "at": _now()}]
     await session.commit()
     scoping, project = await _load(session, scoping_id)
+    await release(session)  # the PM's model calls log through their own sessions
     await _ask_pm(services, scoping, Path(project.workspace_path))
     await session.commit()
     return scoping
@@ -469,6 +469,7 @@ async def retry(session: AsyncSession, services: Services, scoping_id: uuid.UUID
     """Ask the PM again after a turn that gave no usable answer."""
     scoping, project = await _load(session, scoping_id)
     _open(scoping)
+    await release(session)  # the PM's model calls log through their own sessions
     await _ask_pm(services, scoping, Path(project.workspace_path))
     await session.commit()
     return scoping

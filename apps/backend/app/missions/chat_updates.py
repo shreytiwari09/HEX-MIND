@@ -8,10 +8,11 @@ started from the mission's files and its link is posted there.
 """
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Conversation, Message, Mission
@@ -55,7 +56,7 @@ async def post(
             meta={"kind": "mission_update", "mission_id": str(mission.id), **(meta or {})},
         )
     )
-    conversation.updated_at = func.clock_timestamp()
+    conversation.updated_at = datetime.now(UTC)
 
 
 def feature_text(title: str, persona: str | None, status: str, attempts: int) -> str | None:

@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Connection, ConnectionKey
+from app.db.session import release
 from app.providers.presets import preset_for
 from app.providers.probe import ProbeResult, probe, validate_base_url, validate_headers
 from app.providers.secrets import KeyStore
@@ -88,13 +89,15 @@ async def create_connection(
         raise RegistryError(str(exc)) from None
     if await session.scalar(select(Connection.id).where(Connection.name == name)):
         raise RegistryError(f"a connection named {name!r} already exists", 409)
+    await release(session)  # nothing is written yet: do not hold the database during the test
 
+    result = await probe(preset, url, api_key, headers, http)
     connection = Connection(
         name=name, provider_type=provider_type, base_url=url, extra_headers=headers
     )
     session.add(connection)
     await session.flush()
-    result = await _test_and_record(session, keystore, http, connection, api_key)
+    await _record(session, connection, result)
     if api_key and result.auth_rejected:
         raise RegistryError("the provider rejected this key, so it was not saved")
     if api_key:
@@ -123,6 +126,7 @@ async def add_key(
         validate_base_url(connection.base_url, has_key=True)
     except ValueError as exc:
         raise RegistryError(str(exc)) from None
+    await release(session)  # nothing is written yet: do not hold the database during the test
     result = await probe(preset, connection.base_url, api_key, connection.extra_headers, http)
     if result.auth_rejected:
         raise RegistryError("the provider rejected this key, so it was not saved")
@@ -197,6 +201,7 @@ async def _test_and_record(
     api_key: str | None,
 ) -> ProbeResult:
     preset = preset_for(connection.provider_type)
+    await release(session)  # only reads so far: do not hold the database during the test
     result = await probe(preset, connection.base_url, api_key, connection.extra_headers, http)
     await _record(session, connection, result)
     return result

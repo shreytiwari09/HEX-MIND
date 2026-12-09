@@ -1,12 +1,13 @@
 """Mission creation and persistence (PRD §8, §9, §12.5).
 
 A mission is created from a hand-written plan (D24). Creating one takes a snapshot of the user's
-workspace, creates the mission branch and an isolated git worktree, stores the plan in Postgres
+workspace, creates the mission branch and an isolated git worktree, stores the plan in the database
 and renders the mission folder in the worktree. The user's files are never touched.
 """
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -16,6 +17,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.db import money
 from app.db.models import (
     AgentEvent,
     Checkpoint,
@@ -264,14 +266,14 @@ async def set_status(
     runner that is finishing."""
     current = (
         await session.execute(
-            select(Mission.status, Mission.run_id).where(Mission.id == mission_id).with_for_update()
+            select(Mission.status, Mission.run_id).where(Mission.id == mission_id)
         )
     ).first()
     if current is None or current.status not in only_from:
         return False
     values: dict[str, Any] = {"status": to}
     if to in ("completed", "cancelled", "failed"):
-        values["finished_at"] = func.clock_timestamp()
+        values["finished_at"] = datetime.now(UTC)
     await session.execute(update(Mission).where(Mission.id == mission_id).values(**values))
     await _mission_status_event(session, current.run_id, to, current.status, reason)
     return True
@@ -398,10 +400,7 @@ async def create_need(
 
 
 async def spent_usd(session: AsyncSession, run_id: uuid.UUID) -> Decimal:
-    total = await session.scalar(
-        select(func.coalesce(func.sum(LLMCall.est_cost_usd), 0)).where(LLMCall.run_id == run_id)
-    )
-    return Decimal(total or 0)
+    return await money.spent_on(session, LLMCall.run_id == run_id)
 
 
 @dataclass(frozen=True)
@@ -414,28 +413,26 @@ class Usage:
 
 
 async def usage(session: AsyncSession, run_id: uuid.UUID) -> Usage:
-    """Real totals from the provider layer's `llm_calls` for a mission's run."""
-    row = (
+    """Real totals from the provider layer's `llm_calls` for a mission's run. The cost is added
+    up here, as exact decimals, not by SQL."""
+    rows = (
         await session.execute(
             select(
-                func.coalesce(func.sum(LLMCall.est_cost_usd), 0),
-                func.coalesce(func.sum(LLMCall.input_tokens), 0),
-                func.coalesce(func.sum(LLMCall.output_tokens), 0),
-                func.count(),
-                func.count().filter(LLMCall.error.is_(None), LLMCall.est_cost_usd.is_(None)),
+                LLMCall.est_cost_usd, LLMCall.input_tokens, LLMCall.output_tokens, LLMCall.error
             ).where(LLMCall.run_id == run_id)
         )
-    ).one()
-    return Usage(Decimal(row[0] or 0), int(row[1]), int(row[2]), int(row[3]), int(row[4]))
+    ).all()
+    return Usage(
+        money.total(r.est_cost_usd for r in rows),
+        sum(r.input_tokens or 0 for r in rows),
+        sum(r.output_tokens or 0 for r in rows),
+        len(rows),
+        sum(1 for r in rows if r.error is None and r.est_cost_usd is None),
+    )
 
 
 async def persona_spent(session: AsyncSession, run_id: uuid.UUID, persona_id: str) -> Decimal:
-    total = await session.scalar(
-        select(func.coalesce(func.sum(LLMCall.est_cost_usd), 0)).where(
-            LLMCall.run_id == run_id, LLMCall.persona_id == persona_id
-        )
-    )
-    return Decimal(total or 0)
+    return await money.spent_on(session, LLMCall.run_id == run_id, LLMCall.persona_id == persona_id)
 
 
 async def persona_budget(session: AsyncSession, persona_id: str) -> Decimal | None:
@@ -456,7 +453,7 @@ async def warn_if_near(
         .where(
             AgentEvent.run_id == mission.run_id,
             AgentEvent.type == EventType.BUDGET_WARNING.value,
-            AgentEvent.payload["scope"].astext == scope,
+            AgentEvent.payload["scope"].as_string() == scope,
         )
     )
     if already:
@@ -483,7 +480,7 @@ async def settle_cancelled(services: "Services", mission_id: uuid.UUID) -> None:
             return
         if run.status == "cancelled":
             return
-        previous, run.status, run.finished_at = run.status, "cancelled", func.clock_timestamp()
+        previous, run.status, run.finished_at = run.status, "cancelled", datetime.now(UTC)
         await append_event(
             session,
             run.id,
@@ -558,6 +555,6 @@ async def answer_need(
         raise InvalidTransition("the mission is not waiting for you")
     need.status = "answered"
     need.answer = {"action": action, "budget_usd": float(budget_usd) if budget_usd else None}
-    need.answered_at = func.clock_timestamp()
+    need.answered_at = datetime.now(UTC)
     await session.flush()
     return target

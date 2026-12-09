@@ -2,6 +2,7 @@
 faked (search and pages); the sessions, runs, events, LangGraph agents and tool loop are real."""
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -140,8 +141,10 @@ async def test_researchers_look_things_up_before_the_pm_plans_and_the_pm_sees_th
     assert KEY not in json.dumps(session)
     # Everything is in the session's own trail: calls by persona, searches and pages as events.
     async with app.state.sessionmaker() as db:
-        calls = list(await db.scalars(select(LLMCall).where(LLMCall.run_id == session["run_id"])))
-        events = await list_events(db, session["run_id"])
+        calls = list(
+            await db.scalars(select(LLMCall).where(LLMCall.run_id == uuid.UUID(session["run_id"])))
+        )
+        events = await list_events(db, uuid.UUID(session["run_id"]))
     assert sorted({(c.persona_id, c.purpose) for c in calls}) == [
         ("pm", "planner"),
         ("researcher", "research"),
@@ -213,7 +216,7 @@ async def test_it_is_off_for_projects_that_keep_things_on_this_machine(
     use_adapter(app, adapter)
     project = (await client.post("/api/projects", json={"workspace_path": str(repo)})).json()
     async with app.state.sessionmaker.begin() as db:
-        row = await db.get(Project, project["id"])
+        row = await db.get(Project, uuid.UUID(project["id"]))
         assert row is not None
         row.privacy_mode = mode
 
@@ -359,10 +362,7 @@ async def test_the_migration_adds_the_columns(app: FastAPI) -> None:
         found = {
             row[0]
             for row in await conn.execute(
-                text(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = 'scoping_sessions'"
-                )
+                text("SELECT name FROM pragma_table_info('scoping_sessions')")
             )
         }
     assert {"research", "research_notes"} <= found
@@ -460,7 +460,9 @@ async def test_the_session_cost_says_how_many_calls_had_no_known_price(
     session = (await begin(client, repo, research=True, research_confirmed=True)).json()
 
     async with app.state.sessionmaker() as db:
-        calls = list(await db.scalars(select(LLMCall).where(LLMCall.run_id == session["run_id"])))
+        calls = list(
+            await db.scalars(select(LLMCall).where(LLMCall.run_id == uuid.UUID(session["run_id"])))
+        )
     pm_calls = [c for c in calls if c.purpose == "planner"]
     assert session["cost_usd"] == pytest.approx(0.01 * len(pm_calls))
     assert session["unpriced_calls"] == len(calls) - len(pm_calls) > 0  # said, not hidden

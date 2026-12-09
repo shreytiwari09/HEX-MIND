@@ -1,51 +1,89 @@
-"""PostgreSQL schema (plan §8). PostgreSQL is the authoritative store for all lifecycle state.
+"""SQLite schema (plan §8, PRD D90). The database is the authoritative store for all lifecycle
+state.
 
 Status-like columns are plain strings validated in application code, so adding a state
 does not require an enum migration.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    Numeric,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
-    func,
+    false,
+    text,
+    true,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
+class UTCDateTime(TypeDecorator[datetime]):
+    """A timestamp that always comes back as an aware UTC datetime. SQLite has no time zones: it
+    stores the text of the datetime, so this stores UTC and gives UTC back. A naive datetime is
+    a bug and is refused rather than guessed at."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("a naive datetime cannot be stored; use datetime.now(UTC)")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        return None if value is None else value.replace(tzinfo=UTC)
+
+
+class Money(TypeDecorator[Decimal]):
+    """A Decimal kept as text, so costs stay exact (SQLite would turn a NUMERIC into a float).
+    Sums are made in Python (`app.db.money.total`), never in SQL."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: Decimal | int | float | str | None, dialect: Any
+    ) -> str | None:
+        return None if value is None else str(Decimal(str(value)))
+
+    def process_result_value(self, value: str | None, dialect: Any) -> Decimal | None:
+        return None if value is None else Decimal(value)
+
+
 class Base(DeclarativeBase):
-    type_annotation_map = {dict[str, Any]: JSONB, list[Any]: JSONB, list[str]: JSONB}
+    type_annotation_map = {dict[str, Any]: JSON, list[Any]: JSON, list[str]: JSON}
 
 
 def _uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(primary_key=True, default=uuid.uuid4)
 
 
-# clock_timestamp(), not now(): now() is the transaction start time, so rows inserted in one
-# transaction would share a timestamp and lose their order.
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+# A Python default taken per row, not a database default: each row gets its own time (not the
+# transaction's start time, which rows inserted together would share and so lose their order).
 def _created_at() -> Mapped[datetime]:
-    return mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    return mapped_column(UTCDateTime(), default=_now)
 
 
 def _updated_at() -> Mapped[datetime]:
-    return mapped_column(
-        DateTime(timezone=True),
-        server_default=func.clock_timestamp(),
-        onupdate=func.clock_timestamp(),
-    )
+    return mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
 
 def _fk(target: str, *, nullable: bool = False, ondelete: str = "CASCADE") -> Mapped[Any]:
@@ -65,7 +103,9 @@ class Project(Base):
     # Which providers may see this project's prompts (providers/privacy.py): any | trusted | local.
     privacy_mode: Mapped[str] = mapped_column(String(8), default="any", server_default="any")
     # For "trusted": the connection ids the user trusts with this project.
-    trusted_connections: Mapped[list[Any]] = mapped_column(default=list, server_default="[]")
+    trusted_connections: Mapped[list[Any]] = mapped_column(
+        default=list, server_default=text("'[]'")
+    )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -118,8 +158,8 @@ class Run(Base):
     # Per-run event counter; incremented in the same transaction as each event insert.
     last_event_seq: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = _created_at()
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class RouterDecision(Base):
@@ -150,8 +190,8 @@ class Task(Base):
     complexity: Mapped[str | None] = mapped_column(String(8))
     priority: Mapped[int] = mapped_column(Integer, default=0)
     claimed_by: Mapped[str | None] = mapped_column(String(64))
-    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    lease_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
     created_at: Mapped[datetime] = _created_at()
@@ -180,7 +220,7 @@ class AgentExecution(Base):
     model: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(32))
     started_at: Mapped[datetime] = _created_at()
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     error: Mapped[str | None] = mapped_column(Text)
 
 
@@ -271,13 +311,13 @@ class LLMCall(Base):
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
-    est_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    est_cost_usd: Mapped[Decimal | None] = mapped_column(Money())
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     fallback_from: Mapped[str | None] = mapped_column(String(32))
     error: Mapped[str | None] = mapped_column(Text)
     # Answered from the response cache (PRD §15.2): the figures are those measured when the call
     # was really made, and no provider was called this time.
-    replayed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    replayed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -290,7 +330,7 @@ class ResponseCacheRow(Base):
     provider: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(128))
     completion: Mapped[dict[str, Any]] = mapped_column()
-    est_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    est_cost_usd: Mapped[Decimal | None] = mapped_column(Money())
     latency_ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created_at()
 
@@ -324,7 +364,7 @@ class EvalRun(Base):
     judge_rationale: Mapped[str | None] = mapped_column(Text)
     human_score: Mapped[float | None] = mapped_column()
     latency_ms: Mapped[int | None] = mapped_column(Integer)
-    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    cost_usd: Mapped[Decimal | None] = mapped_column(Money())
     retries: Mapped[int] = mapped_column(Integer, default=0)
     fallback_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _created_at()
@@ -333,13 +373,13 @@ class EvalRun(Base):
     experiment: Mapped[str | None] = mapped_column(String(8), index=True)
     condition: Mapped[str | None] = mapped_column(String(64))
     repeat: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    config: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default="{}")
+    config: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'"))
     benchmark_version: Mapped[str | None] = mapped_column(String(16))
     mission_id: Mapped[uuid.UUID | None] = _fk("missions.id", nullable=True, ondelete="SET NULL")
     # How the trial ended (the mission's status, or `error` when it could not be run) and
     # whether the hidden tests all passed (measured by the grader, not claimed by an agent).
     status: Mapped[str | None] = mapped_column(String(16))
-    passed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    passed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     needs_you: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     escalations: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     tokens_in: Mapped[int | None] = mapped_column(Integer)
@@ -375,11 +415,11 @@ class Mission(Base):
     idea: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="awaiting_approval", index=True)
     branch: Mapped[str] = mapped_column(String(128))  # hex/mission-<id>
-    budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    budget_usd: Mapped[Decimal | None] = mapped_column(Money())
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     # What Apply wrote into the user's project (for revert); see missions/apply.py.
     apply_record: Mapped[dict[str, Any] | None] = mapped_column()
     # The approved validation contract: [{id, text, how, feature}] (PRD §9.7).
@@ -406,7 +446,7 @@ class PluginRow(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # The configuration hash the user approved, with when and which labels they saw.
     approved_hash: Mapped[str | None] = mapped_column(String(64))
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     approved_labels: Mapped[list[Any]] = mapped_column(default=list)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -424,7 +464,7 @@ class TraceSpan(Base):
     name: Mapped[str] = mapped_column(String(200))
     start_ns: Mapped[int] = mapped_column(BigInteger)
     end_ns: Mapped[int] = mapped_column(BigInteger)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime())
     status: Mapped[str] = mapped_column(String(8), default="unset")
     status_message: Mapped[str | None] = mapped_column(Text)
     attributes: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -498,7 +538,7 @@ class ScopingSession(Base):
     prd: Mapped[str | None] = mapped_column(Text)
     # Why the last PM turn produced no usable answer (provider down, invalid plan), if it did not.
     error: Mapped[str | None] = mapped_column(Text)
-    budget_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    budget_usd: Mapped[Decimal | None] = mapped_column(Money())
     mission_id: Mapped[uuid.UUID | None] = _fk("missions.id", nullable=True, ondelete="SET NULL")
     variant_id: Mapped[str | None] = mapped_column(String(32))  # the prompt variant it runs under
     coordination: Mapped[str] = mapped_column(
@@ -506,7 +546,7 @@ class ScopingSession(Base):
     )
     # Advanced research (PRD D62): researchers looked things up before the PM planned. The notes
     # are what they found (questions, findings with the sources they really read), or None.
-    research: Mapped[bool] = mapped_column(default=False, server_default="false")
+    research: Mapped[bool] = mapped_column(default=False, server_default=false())
     research_notes: Mapped[dict[str, Any] | None] = mapped_column()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -524,7 +564,7 @@ class Milestone(Base):
     status: Mapped[str] = mapped_column(String(16), default="pending")
     validators: Mapped[list[str]] = mapped_column(default=list)
     # QA has written this milestone's acceptance tests (before its features are built).
-    acceptance_ready: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    acceptance_ready: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class FeatureRow(Base):
@@ -584,7 +624,7 @@ class Need(Base):
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | answered
     answer: Mapped[dict[str, Any] | None] = mapped_column()
     created_at: Mapped[datetime] = _created_at()
-    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 # ---------- Model connections (PRD §10.2, §12.5) ----------
@@ -600,10 +640,10 @@ class Connection(Base):
     base_url: Mapped[str] = mapped_column(Text)
     # Extra request headers that are not secrets (for example OpenRouter's app attribution).
     extra_headers: Mapped[dict[str, Any]] = mapped_column(default=dict)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # The last connection test, and the models it found reachable.
     last_test_ok: Mapped[bool | None] = mapped_column(Boolean)
-    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_tested_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     last_test_error: Mapped[str | None] = mapped_column(Text)
     models: Mapped[list[str]] = mapped_column(default=list)
     created_at: Mapped[datetime] = _created_at()
@@ -620,7 +660,7 @@ class ConnectionKey(Base):
     label: Mapped[str] = mapped_column(String(64))
     key_ref: Mapped[str] = mapped_column(String(128), unique=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
-    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -649,7 +689,7 @@ class PersonaBudget(Base):
     __tablename__ = "persona_budgets"
 
     persona_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    budget_usd: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    budget_usd: Mapped[Decimal] = mapped_column(Money())
     updated_at: Mapped[datetime] = _updated_at()
 
 

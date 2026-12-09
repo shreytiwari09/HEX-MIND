@@ -1,17 +1,20 @@
 """Missions (PRD §12.4): create one from a hand-written plan, read it back."""
 
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.agents import variants
 from app.api.deps import ServicesDep, SessionDep, SettingsDep
 from app.api.schemas import EventOut, FileDiffOut, RunDiffOut
+from app.db import money
 from app.db.models import (
     AgentEvent,
     Connection,
@@ -23,6 +26,7 @@ from app.db.models import (
     Project,
     ValidatorReportRow,
 )
+from app.db.session import release
 from app.events.schema import EventType
 from app.missions import lifecycle, service
 from app.missions.apply import Refused
@@ -203,6 +207,7 @@ async def _move(
         )
     await session.commit()  # the runner reads this status as soon as it starts
     await session.refresh(mission)
+    await release(session)  # code that opens its own session follows (the runner, settle)
 
 
 def _launch(services: ServicesDep, mission: Mission) -> None:
@@ -300,6 +305,7 @@ async def answer_need(
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
     await session.commit()
     mission = await _get(session, need.mission_id)
+    await release(session)  # the runner and settle_cancelled open their own sessions
     if outcome == "running":
         _launch(services, mission)
     else:
@@ -349,6 +355,7 @@ async def apply_mission(
 ) -> MissionOut:
     """Write the mission's changes into the user's project (explicit user action)."""
     await _get(session, mission_id)
+    await release(session)  # apply opens its own session
     body = body or ApplyRequest()
     try:
         await lifecycle.apply_mission(
@@ -385,6 +392,7 @@ async def revert_mission(
     mission_id: uuid.UUID, session: SessionDep, services: ServicesDep
 ) -> MissionOut:
     await _get(session, mission_id)
+    await release(session)  # revert opens its own session
     try:
         await lifecycle.revert_mission(services, mission_id)
     except Refused as exc:
@@ -397,6 +405,7 @@ async def keep_mission(
     mission_id: uuid.UUID, session: SessionDep, services: ServicesDep
 ) -> MissionOut:
     await _get(session, mission_id)
+    await release(session)  # keep opens its own session
     try:
         await lifecycle.keep_mission(services, mission_id)
     except Refused as exc:
@@ -409,6 +418,7 @@ async def discard_mission(
     mission_id: uuid.UUID, session: SessionDep, services: ServicesDep
 ) -> MissionOut:
     await _get(session, mission_id)
+    await release(session)  # discard opens its own session
     try:
         await lifecycle.discard_mission(services, mission_id)
     except Refused as exc:
@@ -443,6 +453,7 @@ async def restore_checkpoint(
 ) -> MissionOut:
     """Rewind the mission to a feature's checkpoint; it comes back paused, ready to resume."""
     await _get(session, mission_id)
+    await release(session)  # restore opens its own session
     try:
         await lifecycle.restore_checkpoint(services, mission_id, commit)
     except Refused as exc:
@@ -488,18 +499,35 @@ async def mission_costs(mission_id: uuid.UUID, session: SessionDep) -> CostsOut:
     mission = await _get(session, mission_id)
     totals = await service.usage(session, mission.run_id)
 
-    def rows(*columns):  # type: ignore[no-untyped-def]
-        return (
+    calls = (
+        await session.execute(
             select(
-                *columns,
-                func.coalesce(func.sum(LLMCall.est_cost_usd), 0),
-                func.count(),
-                func.coalesce(func.sum(LLMCall.input_tokens), 0),
-                func.coalesce(func.sum(LLMCall.output_tokens), 0),
-            )
-            .where(LLMCall.run_id == mission.run_id)
-            .group_by(*columns)
+                LLMCall.persona_id,
+                LLMCall.provider,
+                LLMCall.model,
+                LLMCall.est_cost_usd,
+                LLMCall.input_tokens,
+                LLMCall.output_tokens,
+            ).where(LLMCall.run_id == mission.run_id)
         )
+    ).all()
+
+    def rows(key: Callable[[Any], tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+        """(key..., cost, calls, tokens in, tokens out) per group; costs are added up here, as
+        exact decimals."""
+        groups: dict[tuple[Any, ...], list[Any]] = {}
+        for call in calls:
+            groups.setdefault(key(call), []).append(call)
+        return [
+            (
+                *k,
+                money.total(c.est_cost_usd for c in group),
+                len(group),
+                sum(c.input_tokens or 0 for c in group),
+                sum(c.output_tokens or 0 for c in group),
+            )
+            for k, group in groups.items()
+        ]
 
     budgets = {
         pid: float(b)
@@ -517,7 +545,7 @@ async def mission_costs(mission_id: uuid.UUID, session: SessionDep) -> CostsOut:
             tokens_in=int(tin),
             tokens_out=int(tout),
         )
-        for pid, cost, calls, tin, tout in await session.execute(rows(LLMCall.persona_id))
+        for pid, cost, calls, tin, tout in rows(lambda c: (c.persona_id,))
     ]
     by_model = [
         ModelCost(
@@ -528,9 +556,7 @@ async def mission_costs(mission_id: uuid.UUID, session: SessionDep) -> CostsOut:
             tokens_in=int(tin),
             tokens_out=int(tout),
         )
-        for provider, model, cost, calls, tin, tout in await session.execute(
-            rows(LLMCall.provider, LLMCall.model)
-        )
+        for provider, model, cost, calls, tin, tout in rows(lambda c: (c.provider, c.model))
     ]
     return CostsOut(
         total_usd=float(totals.spent_usd),

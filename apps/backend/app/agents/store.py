@@ -1,4 +1,4 @@
-"""Edited and custom personas (PRD §11.1): stored in Postgres, every change a new version.
+"""Edited and custom personas (PRD §11.1): stored in the database, every change a new version.
 
 A built-in persona can be edited (name, instructions, skills, plugins); the stored row then
 overlays the YAML one, and deleting the row resets it. A custom persona is a worker the user

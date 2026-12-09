@@ -3,10 +3,11 @@ restore a checkpoint (PRD §8.8). The user's project changes only in `apply_miss
 `revert_mission`, both explicit user actions."""
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -63,9 +64,10 @@ class Context:
         return self.run.base_commit
 
 
-async def _load(session: AsyncSession, mission_id: uuid.UUID, *, lock: bool = False) -> Context:
-    query = select(Mission).where(Mission.id == mission_id)
-    mission = await session.scalar(query.with_for_update() if lock else query)
+async def _load(session: AsyncSession, mission_id: uuid.UUID) -> Context:
+    # The transaction already holds the database's write lock (db/session.py), so what is read
+    # here cannot change before the caller commits.
+    mission = await session.scalar(select(Mission).where(Mission.id == mission_id))
     if mission is None:
         raise Refused("mission not found", 404)
     run = await session.get(Run, mission.run_id)
@@ -138,7 +140,7 @@ async def apply_mission(
     )
     # The row lock makes a double click safe: the second request waits, then sees "applied".
     async with services.sessionmaker.begin() as session:
-        ctx = await _load(session, mission_id, lock=True)
+        ctx = await _load(session, mission_id)
         _require(ctx, services, REVIEWABLE, "applied")
         earlier = ctx.mission.apply_record or {}
         source, temporary = None, None
@@ -180,7 +182,7 @@ async def apply_mission(
 
 async def revert_mission(services: Services, mission_id: uuid.UUID) -> None:
     async with services.sessionmaker.begin() as session:
-        ctx = await _load(session, mission_id, lock=True)
+        ctx = await _load(session, mission_id)
         _require(ctx, services, ("applied",), "reverted")
         record = await run_in_threadpool(
             applying.revert_changes,
@@ -197,7 +199,7 @@ async def revert_mission(services: Services, mission_id: uuid.UUID) -> None:
 async def keep_mission(services: Services, mission_id: uuid.UUID) -> None:
     """Leave the result in its worktree to decide later."""
     async with services.sessionmaker.begin() as session:
-        ctx = await _load(session, mission_id, lock=True)
+        ctx = await _load(session, mission_id)
         _require(ctx, services, ("completed",), "kept")
         await service.change_status(session, ctx.mission, "kept", reason="kept for later")
 
@@ -206,7 +208,7 @@ async def discard_mission(services: Services, mission_id: uuid.UUID) -> None:
     """Throw the mission's worktree and branch away. An applied mission can still be
     reverted afterwards: revert needs only the apply record and the pre-apply snapshot."""
     async with services.sessionmaker.begin() as session:
-        ctx = await _load(session, mission_id, lock=True)
+        ctx = await _load(session, mission_id)
         _require(ctx, services, DISCARDABLE, "discarded")
         if ctx.run.worktree_path:
             await run_in_threadpool(git.remove_worktree, ctx.workspace, Path(ctx.run.worktree_path))
@@ -215,7 +217,7 @@ async def discard_mission(services: Services, mission_id: uuid.UUID) -> None:
         previous = ctx.mission.status
         await service.change_status(session, ctx.mission, "discarded", reason="discarded")
         if ctx.mission.finished_at is None:
-            ctx.mission.finished_at = func.clock_timestamp()
+            ctx.mission.finished_at = datetime.now(UTC)
         if ctx.run.status in ("queued", "running", "paused"):
             ctx.run.status = "cancelled"
             await append_event(
@@ -248,7 +250,7 @@ async def restore_checkpoint(services: Services, mission_id: uuid.UUID, commit: 
     features start over, their handoffs and checkpoints are dropped, and the mission is paused
     so the user can resume from there."""
     async with services.sessionmaker.begin() as session:
-        ctx = await _load(session, mission_id, lock=True)
+        ctx = await _load(session, mission_id)
         _require(ctx, services, RESTORABLE, "restored")
         target = await session.scalar(
             select(Checkpoint).where(

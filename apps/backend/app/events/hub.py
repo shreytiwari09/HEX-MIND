@@ -1,50 +1,26 @@
 """Wakes event streams when a run gets new events (PRD §12.4, decision D4: push, not polling).
 
-`append_event` calls `pg_notify` in the writer's transaction, so every process that writes
-events (the backend) wakes every listener once the event is committed.
-The hub holds one dedicated Postgres connection that LISTENs and sets an `asyncio.Event` for each
-stream subscribed to that run. Streams read the events themselves, ordered by `seq`; the wake-up
-only says "look again". A slow safety poll covers a lost connection, so a stream never stalls.
+Everything runs in one process now, so this is a plain in-process notifier. `append_event` notes
+the run in its session, and the session's commit (db/session.py) calls `notify` once the event is
+really stored. Each stream subscribed to that run has an `asyncio.Event` that is set. Streams read
+the events themselves, ordered by `seq`; the wake-up only says "look again". A slow safety poll in
+the stream covers anything missed, so a stream never stalls.
 """
 
 import asyncio
 import contextlib
-import logging
 import uuid
 from collections.abc import Iterator
 
-import asyncpg
-
-from app.events.log import NOTIFY_CHANNEL
-
-logger = logging.getLogger(__name__)
-
 
 class EventHub:
-    def __init__(self, database_url: str) -> None:
-        self._dsn = database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-        self._connection: asyncpg.Connection | None = None
+    def __init__(self) -> None:
         self._waiters: dict[uuid.UUID, set[asyncio.Event]] = {}
-        self._lock = asyncio.Lock()
 
     async def ensure_started(self) -> None:
-        """Connect and LISTEN (again, if the connection was lost). Never raises: without the
-        connection, streams fall back to their safety poll."""
-        async with self._lock:
-            if self._connection is not None and not self._connection.is_closed():
-                return
-            try:
-                self._connection = await asyncpg.connect(self._dsn)
-                await self._connection.add_listener(NOTIFY_CHANNEL, self._on_notify)
-            except (OSError, asyncpg.PostgresError) as exc:
-                logger.warning("event hub could not listen: %s", exc)
-                self._connection = None
+        """Nothing to start; kept so callers need not know the hub holds no connection."""
 
-    def _on_notify(self, connection: object, pid: int, channel: str, payload: str) -> None:
-        try:
-            run_id = uuid.UUID(payload)
-        except ValueError:
-            return
+    def notify(self, run_id: uuid.UUID) -> None:
         for waiter in self._waiters.get(run_id, ()):
             waiter.set()
 
@@ -64,7 +40,7 @@ class EventHub:
                     del self._waiters[run_id]
 
     async def stop(self) -> None:
-        connection, self._connection = self._connection, None
-        if connection is not None and not connection.is_closed():
-            with contextlib.suppress(Exception):
-                await connection.close(timeout=5)
+        """Wake every stream so none waits on a hub that is going away."""
+        for waiters in list(self._waiters.values()):
+            for waiter in waiters:
+                waiter.set()

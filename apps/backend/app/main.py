@@ -41,6 +41,7 @@ from app.catalog.service import CatalogService
 from app.chat.service import ChatService
 from app.config import Settings, get_settings
 from app.context.manager import ContextManager
+from app.db.migrate import upgrade_to_head_async
 from app.db.session import create_engine, create_sessionmaker
 from app.events.hub import EventHub
 from app.missions.cleanup import clean_finished_worktrees
@@ -57,7 +58,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     setup_tracing(settings)
     engine = create_engine(settings.database_url)
-    sessionmaker = create_sessionmaker(engine)
+    event_hub = EventHub()
+    sessionmaker = create_sessionmaker(engine, event_hub)
     keystore = make_key_store(settings.key_store)
     model_catalog = CatalogService(settings.data_dir / "catalog")
     providers_router, adapters = build_providers(settings, sessionmaker, keystore, model_catalog)
@@ -73,6 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await upgrade_to_head_async(settings.database_url)  # before anything else uses the database
         async with sessionmaker() as session:
             await persona_store.refresh(session)  # the user's edited and custom personas
         await pause_interrupted_missions(services)  # a mission cannot run without its runner
@@ -96,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     services.apps = AppRunner(settings.sandbox_images)  # apps the user runs (D71)
     app.state.apps = services.apps
     app.state.chat = ChatService(services, app.state.apps)
-    app.state.event_hub = EventHub(settings.database_url)
+    app.state.event_hub = event_hub
 
     @app.exception_handler(RequestValidationError)
     async def validation_failed(_: Request, exc: RequestValidationError) -> JSONResponse:

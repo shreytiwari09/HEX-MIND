@@ -1,15 +1,16 @@
 """Run a project's app and get a link to open it (PRD D71). The link goes into the chat too."""
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import func
 
 from app.api.deps import SessionDep
 from app.db.models import Conversation, Message, Mission, Project, Run
+from app.db.session import release
 from app.preview.app_runner import AppError, AppRunner, RunningApp
 
 router = APIRouter(prefix="/projects/{project_id}/app", tags=["apps"])
@@ -68,7 +69,7 @@ async def post_to_chat(
     if conversation is None or conversation.project_id != project_id:
         return
     session.add(Message(conversation_id=conversation_id, role="assistant", content=text, meta=meta))
-    conversation.updated_at = func.clock_timestamp()
+    conversation.updated_at = datetime.now(UTC)
 
 
 def link_text(app: RunningApp) -> str:
@@ -87,6 +88,7 @@ async def start_app(
     if project is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found")
     folder = await _folder(session, project, body.mission_id)
+    await release(session)  # starting the app waits for it to answer: do not hold the database
     runner = _runner(request)
     try:
         app = await runner.start(str(project_id), folder)

@@ -1,24 +1,24 @@
 """Append-only per-run event log (plan §4.1).
 
 `seq` is per-run and gap-free: it is taken from `runs.last_event_seq` with an UPDATE ... RETURNING
-in the caller's transaction, which row-locks the run until commit, so concurrent writers to the
-same run are serialized and a rolled-back event does not consume a number.
+in the caller's transaction. Every transaction holds SQLite's write lock from its first statement
+until commit (db/session.py), so concurrent writers are serialized and a rolled-back event does
+not consume a number.
 """
 
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AgentEvent, Run
+from app.db.session import EVENT_RUNS
 from app.events.chain import genesis, link, record_of
 from app.events.schema import PAYLOADS, EventType
 
-__all__ = ["NOTIFY_CHANNEL", "EventType", "append_event", "list_events"]
-
-NOTIFY_CHANNEL = "hexmind_events"
+__all__ = ["EventType", "append_event", "list_events"]
 
 
 async def append_event(
@@ -78,12 +78,9 @@ async def append_event(
     )
     session.add(event)
     await session.flush()
-    # Delivered when this transaction commits, to every process listening (the WebSocket
-    # stream in the backend, whichever process wrote the event).
-    await session.execute(
-        text("SELECT pg_notify(:channel, :run_id)"),
-        {"channel": NOTIFY_CHANNEL, "run_id": str(run_id)},
-    )
+    # The event streams are woken when this transaction commits (db/session.py), not before:
+    # a stream that looked sooner would find nothing.
+    session.sync_session.info.setdefault(EVENT_RUNS, set()).add(run_id)
     return event
 
 

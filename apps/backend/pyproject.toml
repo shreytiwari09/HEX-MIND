@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Local FastAPI backend for the H.E.X Mind desktop IDE"
 requires-python = ">=3.11"
 dependencies = [
+    "aiosqlite>=0.22.1",
     "alembic>=1.20.1",
-    "asyncpg>=0.32.0",
     "fastapi>=0.161.1",
     "httpx>=0.28.1",
     "keyring>=25.7.0",

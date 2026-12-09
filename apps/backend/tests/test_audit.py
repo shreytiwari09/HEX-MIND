@@ -55,8 +55,10 @@ async def audit(app: FastAPI, run_id: uuid.UUID, head: str | None = None) -> cha
 
 
 async def sql(app: FastAPI, statement: str, **params: Any) -> None:
+    # A UUID is stored as 32 hex digits, so a raw statement is given it in that form.
+    bound = {k: v.hex if isinstance(v, uuid.UUID) else v for k, v in params.items()}
     async with app.state.engine.begin() as conn:
-        await conn.execute(text(statement), params)
+        await conn.execute(text(statement), bound)
 
 
 # ---------- the chain ----------
@@ -143,17 +145,18 @@ async def test_a_rolled_back_event_leaves_no_gap_and_no_break(app: FastAPI, tmp_
 @pytest.mark.parametrize(
     ("statement", "reason"),
     [
-        ("UPDATE agent_events SET payload = jsonb_set(payload, '{summary}', '\"edited\"') "
+        ("UPDATE agent_events SET payload = json_set(payload, '$.summary', 'edited') "
          "WHERE run_id = :r AND seq = 3", "its content was changed"),
         ("UPDATE agent_events SET type = 'run_completed' WHERE run_id = :r AND seq = 3",
          "its content was changed"),
         ("UPDATE agent_events SET agent_id = 'someone_else' WHERE run_id = :r AND seq = 3",
          "its content was changed"),
-        ("UPDATE agent_events SET ts = ts + interval '1 second' WHERE run_id = :r AND seq = 3",
+        ("UPDATE agent_events SET ts = datetime(ts, '+1 second') || substr(ts, 20) "
+         "WHERE run_id = :r AND seq = 3",
          "its content was changed"),
-        ("UPDATE agent_events SET hash = repeat('0', 64) WHERE run_id = :r AND seq = 3",
+        ("UPDATE agent_events SET hash = hex(zeroblob(32)) WHERE run_id = :r AND seq = 3",
          "its content was changed"),
-        ("UPDATE agent_events SET prev_hash = repeat('0', 64) WHERE run_id = :r AND seq = 3",
+        ("UPDATE agent_events SET prev_hash = hex(zeroblob(32)) WHERE run_id = :r AND seq = 3",
          "does not follow the event before it"),
     ],
 )  # fmt: skip
@@ -410,8 +413,8 @@ async def test_a_mission_leaves_a_chain_that_verifies_and_breaks_if_a_file_write
 
     await sql(
         app,
-        "UPDATE agent_events SET payload = jsonb_set("
-        "payload, '{summary}', '\"src/innocent.js: updated\"') "
+        "UPDATE agent_events SET payload = json_set("
+        "payload, '$.summary', 'src/innocent.js: updated') "
         "WHERE run_id = :r AND type = 'tool_called' AND payload->>'tool' = 'write_file' "
         "AND seq = (SELECT min(seq) FROM agent_events WHERE run_id = :r AND type = 'tool_called' "
         "AND payload->>'tool' = 'write_file')",

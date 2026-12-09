@@ -71,7 +71,7 @@ async def set_status(
     services: Services, run_id: uuid.UUID, status: str, *, finished: bool = False
 ) -> None:
     async with services.sessionmaker.begin() as session:
-        run = await session.scalar(select(Run).where(Run.id == run_id).with_for_update())
+        run = await session.scalar(select(Run).where(Run.id == run_id))
         assert run is not None
         previous = run.status
         run.status = status
@@ -525,7 +525,7 @@ def _review_fallback(errors: list[str]) -> roles.ReviewResult:
 
 
 class _NoState(TypedDict, total=False):
-    """The graphs keep their working state in RunWorkflow / TaskLoopState; Postgres is the
+    """The graphs keep their working state in RunWorkflow / TaskLoopState; the database is the
     source of truth."""
 
 

@@ -304,9 +304,7 @@ async def test_deleting_a_connection_deletes_its_keys_from_the_key_store(
 
 async def _table_names(app: FastAPI) -> str:
     async with app.state.engine.connect() as conn:
-        result = await conn.execute(
-            text("SELECT tablename FROM pg_tables WHERE schemaname='public'")
-        )
+        result = await conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))
         return " ".join(row[0] for row in result)
 
 

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -103,7 +104,7 @@ async def test_creating_a_mission_stores_the_plan_and_renders_the_mission_folder
 
     # The mission run: a worktree on the mission branch, based on a snapshot of the workspace.
     async with app.state.sessionmaker() as session:
-        run = await session.get(Run, mission["run_id"])
+        run = await session.get(Run, uuid.UUID(mission["run_id"]))
         events = await list_events(session, run.id)
     worktree = Path(run.worktree_path)
     assert worktree.parent == app.state.settings.data_dir / "worktrees"
@@ -235,7 +236,7 @@ async def test_a_handoff_is_recorded_in_the_database_and_in_handoffs_jsonl(
     )
 
     async with app.state.sessionmaker.begin() as session:
-        mission = await session.get(Mission, created["id"])
+        mission = await session.get(Mission, uuid.UUID(created["id"]))
         feature = await session.scalar(
             select(FeatureRow).where(
                 FeatureRow.mission_id == mission.id, FeatureRow.key == "todo-schema"
@@ -266,7 +267,7 @@ async def test_features_json_follows_the_database(
     created = (await create(client, project_id)).json()
 
     async with app.state.sessionmaker.begin() as session:
-        mission = await session.get(Mission, created["id"])
+        mission = await session.get(Mission, uuid.UUID(created["id"]))
         feature = await session.scalar(
             select(FeatureRow).where(
                 FeatureRow.mission_id == mission.id, FeatureRow.key == "todo-schema"
