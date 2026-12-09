@@ -162,6 +162,7 @@ describe('BackendManager', () => {
         PATH: '/usr/bin'
       })
       expect(options.env['ELECTRON_RUN_AS_NODE']).toBeUndefined()
+      expect(options.env['PYTHONDONTWRITEBYTECODE']).toBeUndefined()
     })
   })
 
@@ -171,6 +172,8 @@ describe('BackendManager', () => {
     await settle(10)
     expect(h.spawned[0]!.options.env['HEXMIND_CORS_ORIGINS']).toBe('["app://hexmind"]')
     expect(h.spawned[0]!.options.detached).toBe(false)
+    // the bundled Python must not write bytecode into the signed app
+    expect(h.spawned[0]!.options.env['PYTHONDONTWRITEBYTECODE']).toBe('1')
   })
 
   it('fails with the exit code and the last log lines when the child exits before ready', async () => {

@@ -310,7 +310,10 @@ export class BackendManager {
       HEXMIND_DATABASE_URL: '', // the database is `hexmind.db` in the data folder, whatever .env says
       HEXMIND_CORS_ORIGINS: JSON.stringify([origin]), // the backend always adds app://hexmind
       PYTHONUNBUFFERED: '1',
-      PYTHONUTF8: '1'
+      PYTHONUTF8: '1',
+      // The bundle ships its own bytecode; never write __pycache__ into the signed (and maybe
+      // read-only) app bundle at run time.
+      ...(this.o.isPackaged ? { PYTHONDONTWRITEBYTECODE: '1' } : {})
     }
   }
 

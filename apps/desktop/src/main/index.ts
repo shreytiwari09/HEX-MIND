@@ -10,6 +10,12 @@ import { openableInBrowser } from './links'
 /** Set by electron-vite while running `electron-vite dev`. */
 const devServerUrl = process.env['ELECTRON_RENDERER_URL']
 
+// The installed app and a development run keep their data (database, worktrees, logs) apart.
+// Without this both would use the package name, `@hexmind/desktop`. Set before anything reads
+// `userData` and before the single-instance lock, which is per user-data folder.
+const APP_DIR_NAME = app.isPackaged ? 'H.E.X Mind' : 'H.E.X Mind (dev)'
+app.setPath('userData', join(app.getPath('appData'), APP_DIR_NAME))
+
 function startBackend(): BackendManager {
   return new BackendManager({
     isPackaged: app.isPackaged,
