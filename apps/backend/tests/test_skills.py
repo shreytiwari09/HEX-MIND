@@ -257,7 +257,7 @@ def test_the_pm_gets_its_own_skills_in_full_when_it_scopes(tmp_path: Path) -> No
     assert "## Skill: scoping-interview" in prompt and "A todo app" in prompt
 
 
-# ---------- through the crew service ----------
+# ---------- through a worker agent ----------
 
 
 async def test_a_worker_is_offered_its_skills_and_can_load_one(

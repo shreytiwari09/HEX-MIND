@@ -1,4 +1,4 @@
-"""The MissionRunner end to end: real worktrees, real git checkpoints, the real MCP/A2A path and
+"""The MissionRunner end to end: real worktrees, real git checkpoints, the real MCP path and
 Docker quick checks. Only the language model is scripted."""
 
 import asyncio

@@ -1,7 +1,7 @@
 """Experiments (PRD §15): the trial list, resumable sweeps, honest statistics and one real trial.
 
 The real trial runs a benchmark mission through the whole pipeline (scripted workers, real
-Docker/git/MCP/A2A) and has the hidden tests grade the worktree. A worker that writes the
+Docker/git/MCP) and has the hidden tests grade the worktree. A worker that writes the
 reference solution passes; one that writes nothing does not, whatever it reports: the grade comes
 from the tests, not from the agent."""
 

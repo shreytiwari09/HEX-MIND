@@ -91,7 +91,7 @@ class CatalogService:
     # ---------- data ----------
 
     def _current(self) -> CatalogData | None:
-        """The cache, reloaded if another process (the backend or the crew service) rewrote it."""
+        """The cache, reloaded if another process rewrote it."""
         path = self._directory / modelsdev.CACHE_NAME
         try:
             mtime = path.stat().st_mtime

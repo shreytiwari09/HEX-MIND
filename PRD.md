@@ -6,16 +6,15 @@
 >
 > **Kept alongside it:**
 > - `README.md`: how to run the app.
-> - `understanding.md`: a walkthrough of the code as of P2.
 > - `research_notes/`: the research behind this PRD.
-> - `docs/standards/`: coding standards the agents load at runtime.
+> - `apps/backend/app/skills/builtin/coding-standards/`: coding standards the agents load at runtime, as a built-in skill (moved from `docs/standards/`, D91).
 >
 > **Rule:** no new planning `.md` files. Change this document instead, and record each change in §21.
 
 **Hard rules (never broken)**
-1. **Agent frameworks:** LangGraph and CrewAI only (Google ADK until D88) (superseded by D89: LangGraph only; CrewAI and A2A are being removed on branch `product-v1`).
-   - Infrastructure libraries are not agent frameworks and are allowed: FastAPI, SQLAlchemy, Postgres, ChromaDB, the MCP SDK, the A2A SDK, OpenTelemetry, Docker, React and Electron.
-   - Other agent frameworks (LangGraph, AutoGen, OpenAI Agents SDK, …) are not allowed.
+1. **Agent frameworks:** LangGraph only (D89; it was "LangGraph and CrewAI only", with Google ADK until D88). CrewAI and A2A are removed.
+   - Infrastructure libraries are not agent frameworks and are allowed: FastAPI, SQLAlchemy, SQLite, the MCP SDK, OpenTelemetry, Docker, React and Electron. (PostgreSQL, ChromaDB and the A2A SDK were used until D90, D91 and D89.)
+   - Other agent frameworks (CrewAI, AutoGen, OpenAI Agents SDK, …) are not allowed.
 2. **No fabrication.** Agent activity, tokens, cost, latency, progress and test results shown anywhere come only from real recorded data.
 3. **Generated code and third-party skills and plugins are untrusted.** They run only inside the sandbox and the permission rules (§13).
 4. **The user's files change only when the user applies a result.** Agents work in an isolated git worktree.
@@ -67,9 +66,9 @@ What makes it different:
   - Features are then built **one at a time**, each by a fresh agent with the right persona, which hands off a structured report.
   - **Validators that are separate from the builders** check every milestone, including a QA agent that **actually uses the app in a browser**.
   - Failures go back to the builder, then escalate to a stronger model, then to the user.
-- **Everything is visible.** Mission Control shows progress, the active feature, live worker output, costs and which model did what. Developer mode exposes code, diffs, traces, A2A messages and the audit log.
+- **Everything is visible.** Mission Control shows progress, the active feature, live worker output, costs and which model did what. Developer mode exposes code, diffs, traces, callbacks and the audit log.
 
-Under the hood it's built from four runtime agent types on **LangGraph** (orchestration) and **CrewAI** (workers), connected over **A2A**, with tools over **MCP**. It began as a course project graded on 11 requirements (§16); the course is complete and that table is kept as history (D87, D88).
+Under the hood it's built from four runtime agent types, all on **LangGraph** in one backend process (D89; workers were CrewAI crews over A2A until then), with tools over **MCP** and one SQLite file for state (D90). It began as a course project graded on 11 requirements (§16); the course is complete and that table is kept as history (D87, D88).
 
 ---
 
@@ -132,7 +131,7 @@ Under the hood it's built from four runtime agent types on **LangGraph** (orches
 - U17. As any user, I can set a **budget** per mission and per persona, and a **privacy mode** per project.
 
 **Evaluation and transparency**
-- U18. As an evaluator, Developer mode shows code, diffs, the trace explorer, the A2A explorer, callbacks, schema checks, the audit log and provenance.
+- U18. As an evaluator, Developer mode shows code, diffs, the trace explorer, callbacks, schema checks, the audit log and provenance.
 - U19. As an evaluator, I can open an **experiment dashboard** with reproducible benchmark results.
 
 ---
@@ -193,7 +192,7 @@ Under the hood it's built from four runtime agent types on **LangGraph** (orches
 | **Scrutiny validator** | Runs tests, typecheck and lint, plus review subagents per feature. |
 | **User-testing validator** | Uses the running app in a browser against the validation contract. |
 | **Stack pack** | Optional curated bundle for a popular stack: skills, Dockerfile template, run contract template, benchmark tasks. |
-| **Developer mode** | The power-user and evaluator view: editor, diffs, observability and A2A explorer. |
+| **Developer mode** | The power-user and evaluator view: editor, diffs and observability (the A2A explorer was removed with A2A, D89). |
 
 ---
 
@@ -315,7 +314,7 @@ Under the hood it's built from four runtime agent types on **LangGraph** (orches
 
 **S9. Developer mode** (the current IDE, kept):
 - Monaco editor and file tree; diff view per feature or checkpoint.
-- Observability tabs: Blackboard/mission board, agent grid, callback stream, schema checks, pattern topology, A2A explorer; later trace explorer, metrics, audit log and provenance (§14).
+- Observability tabs: Blackboard/mission board, agent grid, callback stream, schema checks, pattern topology (the A2A explorer was removed with A2A, D89); later trace explorer, metrics, audit log and provenance (§14).
 - Bottom panel: Problems, Tasks, Agent Events, Logs.
 
 **S10. Settings:** privacy mode, budgets, sandbox status (Docker), backend status, theme, reduced motion, diagnostics.
@@ -333,9 +332,9 @@ Personas don't share a context, and no agent juggles roles. They share the **sam
 ### 7.2 Runtime agent types
 | Type | Framework | Runs at once | Writes code? | Personas |
 |---|---|---|---|---|
-| **Orchestrator / PM** | LangGraph structured model calls + a deterministic mission runner (a LangGraph graph) | 1 | No (writes plan and contract files) | PM / Tech Lead |
-| **Worker** | CrewAI crew served over A2A | **1 at a time** | Yes, in the mission worktree | Data, Backend, Designer, Frontend, DevOps |
-| **Validator** | LangGraph structured model calls (Reviewer, Security) and CrewAI (QA) | Several in parallel | No (QA may only write test files to a separate tests folder; see §8.5) | Code Reviewer, Security, QA |
+| **Orchestrator / PM** | LangGraph structured model calls + the mission graph (a LangGraph graph with a build-a-feature subgraph, D89) | 1 | No (writes plan and contract files) | PM / Tech Lead |
+| **Worker** | LangGraph tool loop (agent ⇄ `ToolNode`) in the backend process (D89; a CrewAI crew over A2A before) | **1 at a time** | Yes, in the mission worktree | Data, Backend, Designer, Frontend, DevOps |
+| **Validator** | LangGraph structured model calls (Reviewer, Security); QA writes acceptance tests as a LangGraph tool loop, and its check runs in the sandbox | Several in parallel | No (QA may only write test files to a separate tests folder; see §8.5) | Code Reviewer, Security, QA |
 | **Research** | LangGraph tool loop (agent ⇄ ToolNode), read-only | Several in parallel | No | Researcher (also started as subagents by any agent) |
 
 The existing **Router** (a LangGraph conversation graph node, Pydantic output plus a deterministic policy) still classifies each chat message (Ask / Change / New mission) and its complexity.
@@ -436,7 +435,7 @@ Notes:
 ### 8.7 Pause, redirect, resume and long runs
 - **Pause** finishes the current step and stops. **Stop** cancels.
 - **Redirect:** the user's instruction goes to the PM, which updates the plan, features and contract. Changes are shown as a diff, and the mission resumes after the user approves.
-- **Runs survive the UI being closed.** The backend is a separate process. All mission state is in Postgres and the mission folder (LangGraph graphs run in memory with no checkpointer; Postgres stays the source of truth, D88). After a restart, the mission resumes from the last checkpoint.
+- **Runs survive the UI being closed.** The backend is a separate process. All mission state is in the SQLite database and the mission folder (LangGraph graphs run in memory with no checkpointer; the database stays the source of truth, D88, D90). After a restart, the mission resumes from the last checkpoint.
 - **Notifications:** a desktop notification on Needs you, a finished milestone, or mission completion.
 
 ### 8.8 Applying, discarding and reverting
@@ -452,7 +451,7 @@ Notes:
 
 ### 9.1 Two stores, one job each
 - **Mission folder (in the worktree, versioned by git):** what **agents** read and write. Plain text, inspectable, checkpointed with the code.
-- **Postgres:** what the **system** needs: mission, feature and task state for scheduling, the event log, `llm_calls`, the delegation log, evaluations, and the audit log. It's the source for the UI and for resuming.
+- **The database (SQLite since D90; PostgreSQL before):** what the **system** needs: mission, feature and task state for scheduling, the event log, `llm_calls`, the delegation log, evaluations, and the audit log. It's the source for the UI and for resuming.
 
 The orchestrator keeps them in sync: `features.json` is written from the database state, and handoffs are written to both.
 
@@ -577,13 +576,13 @@ The same mission can run with either of two backends:
 
 | | **Blackboard** (default) | **Messaging** |
 |---|---|---|
-| Shared state | Postgres mission, feature and task tables + mission folder, readable by every agent through MCP tools | None. Agents only get what the orchestrator sends in the A2A message |
-| Hand-off | Orchestrator posts a feature; the worker claims it atomically (`FOR UPDATE SKIP LOCKED`, lease with heartbeat) | Orchestrator sends an A2A `message/send` with the feature and its full context; the worker replies with an artifact |
-| Dependencies | Database query on preconditions | Orchestrator orders messages by dependency |
-| Recovery | Lease reaper re-queues the work | Timeout + resend with an idempotency key |
+| Shared state | Mission, feature and task tables in the database + mission folder, readable by every agent through MCP tools (`list_features`, `get_feature_context`) | None. The worker is given no board tools and knows only what the orchestrator puts in its request |
+| Hand-off | Orchestrator posts a feature; the worker claims it atomically (a lease with heartbeat; on SQLite the claim runs in a `BEGIN IMMEDIATE` transaction, D90, where PostgreSQL used `FOR UPDATE SKIP LOCKED`) | The orchestrator starts the worker with the feature and its full context, its validation criteria included, in the request; the worker answers with its report |
+| Dependencies | Database query on preconditions | Orchestrator orders requests by dependency |
+| Recovery | Lease reaper re-queues the work | The mission resumes from what the database recorded (D89 removed the A2A resend with an idempotency key) |
 | Visibility | Any agent can read the board and handoffs | Only the orchestrator has the full picture |
 
-The two are compared in experiment E4 (§15).
+The two are compared in experiment E4 (§15). Since D89 both run in the same process: the difference is only what the worker's tools and prompt contain.
 
 *Built in P7 (D58): choose the backend when a mission is started; with messaging the worker's tools and prompt contain no board and its criteria travel in the request.*
 
@@ -602,7 +601,7 @@ The two are compared in experiment E4 (§15).
 
 ### 10.2 Connections and keys
 - **Connection** = provider type + base URL + **one or more keys** + optional extra headers. When it's added, H.E.X tests it and lists the models it can reach.
-- **Key storage:** keys are stored in the **OS keychain** (macOS Keychain, Windows Credential Manager) through the backend; this needs the `keyring` dependency (approval required). Postgres stores only a reference. Keys never go to the renderer, logs, traces or git. In the cloud they live in **Secret Manager**.
+- **Key storage:** keys are stored in the **OS keychain** (macOS Keychain, Windows Credential Manager) through the backend; this needs the `keyring` dependency (approval required). The database stores only a reference. Keys never go to the renderer, logs, traces or git. (Secret Manager was for the cloud deployment removed in D87.)
 - **Key pools:** when a key hits its rate limit or quota (HTTP 429 or a quota error), it cools down (honouring `Retry-After`) and the next key in the pool is used. Every rotation is logged.
   - **Caution shown in the UI:** rate limits are often **per account or organisation**, so two keys from one account usually share a limit. Rotating across accounts just to get around limits may break a provider's terms. **Falling back to another provider or model is the default**; key rotation applies only to keys the user explicitly adds to a pool.
 
@@ -668,8 +667,8 @@ Models differ in how reliably they follow an edit format. Even frontier models p
 
 ### 10.9 Future: external agents as workers (ACP)
 - **What:** let a persona be backed by an external agent CLI (Claude Code, Codex, Gemini CLI, OpenCode; Antigravity if it offers a headless mode). The CLI uses **its own login**, which is the legitimate way to use a subscription.
-- **How:** an A2A wrapper that speaks **ACP (Agent Client Protocol)** to the CLI over stdio. It gets one worktree per job and the same feature/handoff/validator cycle.
-- **Framework rule:** H.E.X's own agents stay LangGraph and CrewAI only (D88) (superseded by D89: LangGraph only). External CLIs are optional external workers, **off in the graded demo and evaluation**.
+- **How:** a wrapper (planned over A2A before D89 removed it) that speaks **ACP (Agent Client Protocol)** to the CLI over stdio. It gets one worktree per job and the same feature/handoff/validator cycle.
+- **Framework rule:** H.E.X's own agents stay LangGraph only (D89). External CLIs are optional external workers, **off in the graded demo and evaluation**.
 
 ---
 
@@ -677,7 +676,7 @@ Models differ in how reliably they follow an edit format. Even frontier models p
 
 ### 11.1 Persona definition (data)
 ```yaml
-# personas/designer.yaml  (built-in; user personas are stored in Postgres)
+# personas/designer.yaml  (built-in; user personas are stored in the database)
 id: designer
 name: Designer
 kind: worker                 # orchestrator | worker | validator | research
@@ -749,39 +748,44 @@ class Persona(BaseModel):
 ## 12. Technical architecture
 
 ### 12.1 System diagram
+As built on branch `product-v1` (D89 to D94): one backend process, LangGraph only, SQLite.
 ```
 ┌──────────────────────────── Desktop app (Electron + React + TS) ─────────────────────────────┐
-│ Mission Control · Plan review · Persona panel · Models & Keys · Needs you · Preview ·         │
-│ Checkpoints · Costs · Developer mode (Monaco, diff, Observability, A2A explorer)               │
+│ Mission Control · Report · Plan review · Persona panel · Models & Keys · Needs you · Memory ·  │
+│ Checkpoints · Costs · Developer mode (Monaco, diff, Observability)                            │
+│ Main process: BackendManager starts the backend (free loopback port + token per launch, D92)  │
 └──────────────────────────────▲──────────────────────────── REST + WebSocket (token) ─────────┘
                                │
-┌──────────────────────────────┴────────────── FastAPI backend (:8765) ─────────────────────────┐
-│ LangGraph layer: router node → policy → Answer | Clarify | Mission                             │
-│            PM structured calls (scoping, plan, contracts) · MissionRunner (deterministic)      │
-│            Validators: Reviewer, Security (structured model calls)                             │
-│ Registries: Personas · Skills · Plugins · Connections · Model catalog · Assigner               │
-│ ProviderRouter (key pools, fallback, escalation, budgets, cost) ◄─ HexChatModel / HexLLM       │
-│ Coordination backend: Blackboard | Messaging · Guardrails · TelemetryHub (events, OTel, audit) │
-└──────┬─────────────────────────────┬───────────────────────────┬──────────────────────────────┘
-       │ A2A (JSON-RPC, traceparent) │ MCP (stdio)               │
-┌──────▼──────────────────────┐ ┌────▼──────────────────────┐ ┌──▼──────────────────────────────┐
-│ CrewAI crew service (:8766) │ │ H.E.X MCP server (16 tools)│ │ Postgres · ChromaDB ·           │
-│ build_agent(persona) →      │ │ + user plugins (MCP)       │ │ Docker sandbox (per-project     │
-│ Worker / QA / Research crews│ │ + Playwright (QA)          │ │ image from .hex/Dockerfile) ·   │
-│ (HexLLM → ProviderRouter)   │ └───────────────────────────┘ │ git worktrees · OS keychain     │
-└─────────────────────────────┘                               └─────────────────────────────────┘
+┌──────────────────────────────┴──────── FastAPI backend (one process, loopback) ──────────────┐
+│ LangGraph: conversation graph (router → policy → answer | clarify | run; edit loop subgraph)  │
+│            mission graph (milestones → acceptance tests → features → validate → finish;       │
+│            build-a-feature subgraph) · PM structured calls · Reviewer and Security validators │
+│            worker agents: tool loops (agent ⇄ ToolNode) for builders, QA tests, chat edits    │
+│ Registries: Personas · Skills · Plugins · Connections · Model catalog · Assigner              │
+│ ProviderRouter (key pools, fallback, escalation, budgets, cost) ◄─ HexChatModel               │
+│ Coordination: Blackboard | Messaging · Guardrails · TelemetryHub (events, OTel, audit)        │
+│ Project notes (AGENTS.md / CLAUDE.md) + project memory · Mission reports                      │
+└──────┬───────────────────────────────────────────┬──────────────────────────────┬─────────────┘
+       │ MCP (stdio, one server per agent job)      │                              │
+┌──────▼──────────────────────┐          ┌──────────▼───────────────────┐ ┌─────────▼──────────┐
+│ H.E.X MCP server            │          │ Docker sandbox (hardened)    │ │ SQLite hexmind.db  │
+│ + user plugins (MCP)        │          │ git worktrees · OS keychain  │ │ (WAL, data folder) │
+└─────────────────────────────┘          └──────────────────────────────┘ └────────────────────┘
 ```
+*Before D89 to D91 the workers were a CrewAI crew service on port 8766 reached over A2A, the database was PostgreSQL in Docker, and ChromaDB held the coding standards.*
 
 ### 12.2 Which framework does what
 | Concern | Framework | Why |
 |---|---|---|
-| Routing, conversation, PM, mission runner, Reviewer and Security validators, research | **LangGraph** (D88) | `StateGraph` workflows with conditional edges, `ToolNode` tool loops, callbacks; Pydantic output via our structured-output guard; graphs run in memory (no checkpointer), LangSmith off |
-| Worker personas, QA, Research crews | **CrewAI** (served over A2A) | Role-based crews; a real cross-framework, cross-process boundary |
-| Every model call | `ProviderRouter` via `HexChatModel` (LangChain `BaseChatModel`) and `HexLLM` (CrewAI `BaseLLM`) | One place for keys, fallback, cost and logging |
+| Routing, conversation, PM, the mission graph, Reviewer and Security validators, research | **LangGraph** (D88) | `StateGraph` workflows with conditional edges and subgraphs, `ToolNode` tool loops, callbacks; Pydantic output via our structured-output guard; graphs run in memory (no checkpointer), LangSmith off |
+| Worker personas, QA writing acceptance tests, the chat planner and coder | **LangGraph** tool-loop agents in the backend process (D89; CrewAI over A2A before) | One framework and one process; same MCP workspace tools |
+| Every model call | `ProviderRouter` via `HexChatModel` (LangChain `BaseChatModel`; CrewAI's `HexLLM` was removed in D89) | One place for keys, fallback, cost and logging |
 
 **No LiteLLM:** the existing OpenAI-compatible adapter covers most providers, a native Anthropic adapter is added, and our own router already provides the routing policy. This keeps dependencies and behaviour under our control (§21).
 
 ### 12.3 Core code changes (from today's code)
+*Historical: the plan from before P3. Rows naming `a2a/server.py`, crews or `HexLLM` describe code removed in D89.*
+
 | Today | Change |
 |---|---|
 | `agents/roles.py`: fixed `planner()` / `coder()` functions | `Persona` model + **`build_agent(persona, feature, ctx)`** generic builder; Pydantic outputs (`Plan`, `ReviewResult`) evolve into `Handoff`, `ValidatorReport`, `MissionPlan` |
@@ -831,11 +835,14 @@ for milestone in plan.milestones:
   - `GET/POST/DELETE /api/connections`, `POST /api/connections/{id}/test`
   - `GET /api/catalog`
   - `GET/PUT /api/assignments`, `POST /api/assignments/auto`
-- **Observability:** the existing event, run, task, A2A and provider endpoints. Later: `/api/audit/verify`, provenance, metrics.
+- **Observability:** the existing event, run, task and provider endpoints (the A2A ones were removed in D89). Later: `/api/audit/verify`, provenance, metrics.
+- **Reports and memory (D91, D94):** `GET /api/missions/{id}/report` and `/report.md`; `GET/POST /api/projects/{id}/memory`, `PATCH/DELETE /api/projects/{id}/memory/{entry}`.
+- **System (D92):** `GET /api/health` (with `uptime_s`), `GET /api/system/readiness` (Docker, sandbox images, Git), `POST /api/sandbox/images` (download missing images).
 - **WebSocket:** `GET /ws/missions/{id}?after_seq=N`. A snapshot, then an ordered event stream. On reconnect, the client resumes from the last contiguous `seq`.
 - **Auth:** the existing bearer token between app and backend; the backend binds to loopback.
 
-### 12.5 Data model (Postgres; existing tables kept)
+### 12.5 Data model (SQLite since D90; PostgreSQL before; existing tables kept)
+One SQLite file (`hexmind.db` in the data folder), WAL mode, every transaction `BEGIN IMMEDIATE`; the Alembic migrations (a squashed SQLite baseline, then `0002_report_data` and `0003_project_memory`) run at backend startup (`app/db/migrate.py`). D91 adds `project_memory`; D94 adds `llm_calls.agent_id` and `cached_input_tokens`.
 - **Existing:** `projects`, `conversations`, `messages`, `runs`, `tasks`, `events`, `llm_calls`, `eval_runs`, …
 - **New:**
   - `missions`, `milestones`, `features` (or `tasks` extended with mission / milestone / persona columns)
@@ -851,10 +858,10 @@ for milestone in plan.milestones:
 | Git (3) | ✅ `git_status`, ✅ `git_diff`, ✅ `git_log` (worktree-scoped, read-only) |
 | Checks (2) | ✅ `run_check` (run-contract commands by name), `list_checks` |
 | Mission (2) | ✅ `get_feature_context` (feature, contracts, earlier handoffs), ✅ `list_features` |
-| Knowledge (2) | ✅ `load_skill`, `search_standards` (ChromaDB coding standards and verified lessons) |
+| Knowledge (2) | ✅ `load_skill`, `search_standards` (not built; dropped with ChromaDB in D91: the coding standards are the built-in `coding-standards` skill, loaded with `load_skill`) |
 
 - **Validation:** every tool has Pydantic argument and result models plus a path guard.
-- **Allow-lists:** per-kind tool lists (validators and research can't write) are enforced by the tool list each LangGraph agent is given, the CrewAI tool guardrail, and the MCP server.
+- **Allow-lists:** per-kind tool lists (validators and research can't write) are enforced by the tool list each LangGraph agent is given and by the MCP server (the CrewAI tool guardrail went with CrewAI, D89).
 - **Tests:** unit tests per tool plus one stdio round trip.
 
 ### 12.7 Sandbox
@@ -870,7 +877,7 @@ for milestone in plan.milestones:
 - **Without Docker,** checks **fail closed**; they never run unsafely on the host.
 
 ### 12.8 Reuse of what's built (nothing is thrown away)
-- **Kept as is:** path guard, worktrees and snapshots, the sandbox runner, the MCP server and bridge, the Blackboard (claims, leases, reaper), the event log with gap-free `seq`, TelemetryHub (LangGraph + CrewAI callbacks), the A2A server and client with traceparent, the A2A explorer, `ProviderRouter` (retry, fallback, cooldown, `llm_calls`, pricing), `HexChatModel` / `HexLLM`, Groq pseudo-tool-call salvage, the context manager, redaction, the Router + policy (the scikit-learn baseline is not built yet, D59, D62), the 14-task benchmark, and the Electron security setup.
+- **Kept as is:** path guard, worktrees and snapshots, the sandbox runner, the MCP server and bridge, the Blackboard (claims, leases, reaper), the event log with gap-free `seq`, TelemetryHub (LangGraph callbacks), `ProviderRouter` (retry, fallback, cooldown, `llm_calls`, pricing), `HexChatModel`, Groq pseudo-tool-call salvage, the context manager, redaction, the Router + policy (the scikit-learn baseline is not built yet, D59, D62), the 14-task benchmark, and the Electron security setup. (The A2A server and client, the A2A explorer, CrewAI callbacks and `HexLLM` were removed in D89.)
 - **Moved behind Developer mode:** the Monaco editor, file tree, Observability tabs and diff view.
 
 ---
@@ -894,8 +901,8 @@ for milestone in plan.milestones:
 |---|---|---|
 | Input | Secret redaction ✅; prompt-injection screening of user messages, file content, web content and skill text (heuristics + an LLM classifier with a Pydantic verdict); untrusted content clearly marked as data | prompt assembly before each model call, context manager |
 | Plan | User approval of the PRD, validation contract and plan changes; Ask mode can't write ✅; low Router confidence leads to a clarifying question ✅ | Mission state machine, Router policy |
-| Tool | Per-kind tool allow-list; path and argument validation ✅; plugin permissions + approvals; rate limit per mission | `before_tool_callback`, CrewAI tool guardrail, MCP server |
-| Output | Pydantic schemas with one repair retry ✅; CrewAI task guardrails (the handoff must list files; a review must cite file and line); lazy-edit rejection | `after_model_callback`, CrewAI tasks, edit applier |
+| Tool | Per-kind tool allow-list; path and argument validation ✅; plugin permissions + approvals; rate limit per mission | `before_tool_callback`, the tool list each agent is given, MCP server (the CrewAI tool guardrail went with CrewAI, D89) |
+| Output | Pydantic schemas with one repair retry ✅; changed files come from git, not from the agent's report; reviewers are asked (in their prompt) to cite file and line; lazy-edit rejection | `after_model_callback`, the mission runner, edit applier (CrewAI task guardrails until D89) |
 | Execution | Worktree isolation ✅; hardened sandbox; allow-listed checks ✅; no-change and zero-test rejection ✅; QA tests protected from builders | MissionRunner, sandbox |
 | Budget | Per-mission and per-persona cost and token ceilings; warning at 80%, pause at 100% | `ProviderRouter`, `before_model_callback` |
 
@@ -908,8 +915,8 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 
 ### 13.4 Electron security (kept)
 - **Electron isolation:** `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`.
-- **Narrow API:** the preload exposes 3 allow-listed calls; IPC rejects calls from other pages; navigation away from the app is blocked.
-- **Backend:** bound to loopback, with a bearer token.
+- **Narrow API:** the preload exposes 5 allow-listed calls (`getBackend`, `appInfo`, `pickWorkspace`, `onBackendStatus`, `restartBackend`; D92); IPC rejects calls from other pages; navigation away from the app is blocked.
+- **Backend:** bound to loopback, with a bearer token. The installed app starts it on a free port with a new random token each launch, passed only to the backend process and the renderer (D92).
 
 ### 13.5 Privacy (data leaving the machine)
 - **Privacy modes per project:**
@@ -925,10 +932,10 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 ## 14. Observability
 
 ### 14.1 Telemetry (built, extended)
-- **Sources:** LangGraph callbacks (graph and node start/end, model start/end/error, tool start/end/error, D88), CrewAI step and task callbacks, kickoff hooks and event-bus listeners, plus our own sources (provider router, sandbox, guardrails, Blackboard). They all feed **TelemetryHub**.
+- **Sources:** LangGraph callbacks (graph and node start/end, model start/end/error, tool start/end/error, D88), plus our own sources (provider router, sandbox, guardrails, Blackboard). They all feed **TelemetryHub**.
 - **Outputs:**
   1. the ordered **event log** (typed, gap-free `seq`, TS types generated from the backend schema);
-  2. **OpenTelemetry spans** (mission → milestone → feature → agent → model / tool / A2A / sandbox / guardrail), propagated across A2A with `traceparent`;
+  2. **OpenTelemetry spans** (mission → milestone → feature → agent → model / tool / sandbox / guardrail; older runs also hold CrewAI crew and A2A spans, which stay readable, D89);
   3. **metrics;**
   4. **audit records.**
 - **New event types:**
@@ -938,7 +945,7 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
   - skills and plugins: `skill_loaded`, `plugin_call`.
 
 ### 14.2 Tracing and audit
-- **OTel export:** a local collector with Phoenix or Jaeger, plus `trace_spans` in Postgres so traces render offline. `gen_ai.*` semantic-convention names are used where they exist; note these are still at "Development" status, so versions are pinned.
+- **OTel export:** a local collector with Phoenix or Jaeger, plus `trace_spans` in the database so traces render offline. `gen_ai.*` semantic-convention names are used where they exist; note these are still at "Development" status, so versions are pinned.
 - **Audit log:** append-only and hash-chained, built on the existing event log (`hash = sha256(prev_hash + canonical(record))`). It covers model calls (hashes plus redacted content), tool calls, file writes, guardrail decisions, approvals, apply and revert. `GET /api/audit/verify` checks the chain.
 - **Provenance:**
   - **First, at feature level:** changed file → feature → handoff → agent instance → model call(s) → persona version + skill versions + model → plan → user approval.
@@ -952,7 +959,7 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 | Costs and delegation | S8 | Spend per persona, model and milestone; delegation reasons |
 | Mission board (Blackboard) | Dev mode ✅ (to be extended) | Feature columns, claims, leases, attempts, dependencies |
 | Agent grid, callback stream, schema checks, pattern topology | Dev mode ✅ | Live agents, callbacks, Pydantic validation results, active pattern |
-| A2A explorer | Dev mode ✅ | Agent cards, task timelines across the boundary |
+| ~~A2A explorer~~ | Removed with A2A (D89) | — |
 | Message flow | Dev mode | Messaging-backend sequence diagram |
 | Tool catalog + live calls | Dev mode | 16 tools, per-kind allow-lists, call feed |
 | Guardrail activity + prompt/skill variant manager | Dev mode | Triggers; variant comparison |
@@ -1003,7 +1010,7 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 ### 15.5 Honesty rules
 - No performance claim before running the experiment.
 - Report variability, failures, missing data and limitations. A null result ("the team didn't beat a single agent on small tasks") is reported as-is.
-- Results go in a dated table generated by script from Postgres and are browsable in the experiment dashboard.
+- Results go in a dated table generated by script from the database and are browsable in the experiment dashboard.
 
 ---
 
@@ -1030,6 +1037,8 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 
 ## 17. Current state (what is already built)
 
+*Historical: the state before P5. D89 to D91 replaced CrewAI and A2A with in-process LangGraph agents, PostgreSQL with SQLite and ChromaDB with the `coding-standards` skill and project memory; §12 describes the current architecture.*
+
 **Built M0–M4, P1, P2:**
 - **App:** Electron + React IDE (Monaco, tabs, file tree, Ask/Edit/Auto chat, read-only diff), Postgres, typed event log.
 - **Routing:** Router (LangGraph conversation graph + policy) with a scikit-learn baseline; context manager with summaries and redaction.
@@ -1052,7 +1061,7 @@ Every trigger becomes an event, a span attribute and an audit record. Blocking t
 - the workspace must be a git repo;
 - Docker is required for checks.
 
-**Pinned versions** (from the version-check spike, 2026-11-01): `google-adk 2.13.0`, `crewai 1.15.28`, `a2a-sdk[http-server]~=0.3.10` (0.3.26 tested; CrewAI's A2A code breaks on 1.x), `mcp 1.28.1`, `opentelemetry-sdk 1.44`. Re-run `spikes/adk_a2a/` after any upgrade.
+**Pinned versions** (historical; today: `langgraph 1.2.24`, `langchain-core 1.8.5`; ADK left in D88, CrewAI and a2a-sdk in D89) (from the version-check spike, 2026-11-01): `google-adk 2.13.0`, `crewai 1.15.28`, `a2a-sdk[http-server]~=0.3.10` (0.3.26 tested; CrewAI's A2A code breaks on 1.x), `mcp 1.28.1`, `opentelemetry-sdk 1.44`. Re-run `spikes/adk_a2a/` after any upgrade.
 
 **Spike findings to remember:**
 - The reflection loop ends when the reviewer decides or after its round limit (a conditional edge in the LangGraph graph, D88).
@@ -1089,20 +1098,20 @@ H.E.X runs on the user's own computer only. There is no cloud deployment, no clo
 - More stack packs; mobile and desktop app targets.
 - Learning loop → skills (§11.8); a skill and plugin gallery.
 - Several missions at once; scheduled missions; mobile monitoring.
-- A2A 1.0 migration (§20).
+- ~~A2A 1.0 migration (§20).~~ Not needed: A2A was removed (D89).
 
 ---
 
 ## 19. Non-functional requirements
 
-- **Platforms:** macOS and Windows (the backend's data dir defaults to `%LOCALAPPDATA%\hexmind` on Windows); Linux best-effort. Requires Docker Desktop for checks.
-- **Startup:** the app shows backend, Docker and provider readiness with actionable errors (port conflict, Docker off, invalid key).
+- **Platforms:** macOS and Windows; Linux best-effort. The installed app keeps its data in its user-data folder (`~/Library/Application Support/H.E.X Mind` on macOS, `%APPDATA%\H.E.X Mind` on Windows; development runs use `H.E.X Mind (dev)`); a backend started on its own defaults to `hexmind` in the platform's data folder (`%LOCALAPPDATA%\hexmind` on Windows). Requires Docker Desktop for checks. Only the macOS Apple Silicon installer has been tried (D93).
+- **Startup:** the app starts its own backend and shows a starting or failed screen with Restart (D92); the Welcome screen shows backend, database, provider, Docker, sandbox image (with a download button) and Git readiness with actionable errors (port conflict, Docker off, invalid key).
 - **Live updates:** WebSocket events appear in the UI within 500 ms of being recorded on a local machine. Reconnect resumes with no missing `seq`.
 - **Resilience:** missions survive an app restart and a backend restart (resume from the last checkpoint). No duplicate feature execution (leases + idempotency).
 - **Cost safety:** a budget can't be exceeded by more than one in-flight model call.
 - **Accessibility:** keyboard navigable, visible focus, WCAG AA contrast, reduced motion.
 - **Testing:**
-  - backend: pytest (never run two sessions at once; they share the test database), ruff;
+  - backend: pytest (never run two sessions at once; each session migrates its own temporary SQLite file), ruff;
   - desktop: Vitest + typecheck;
   - Playwright for UI flows;
   - each guardrail has a triggering test; each MCP tool has unit and stdio tests.
@@ -1120,7 +1129,7 @@ H.E.X runs on the user's own computer only. There is no cloud deployment, no clo
 | Weak or cheap models break edit formats | Per-model edit formats, tolerant applier, escalation ladder |
 | Rate limits and quotas across providers | Token buckets, cooldowns, key pools (with ToS caution), cross-provider fallback, budgets |
 | Third-party skills and plugins are malicious or prompt-inject | Permission labels, approvals, sandbox, Rule of Two, untrusted-content marking, pinned skill commits |
-| **A2A 1.0 is out; we pin a2a-sdk 0.3** (CrewAI breaks on 1.x) | Stay on 0.3 and document it for graders; migrate when CrewAI supports 1.x; re-run the spikes |
+| ~~**A2A 1.0 is out; we pin a2a-sdk 0.3** (CrewAI breaks on 1.x)~~ Closed: A2A and CrewAI were removed (D89) | — |
 | OTel GenAI conventions not yet stable | Pin versions; map our events to them |
 | Windows quirks (MCP subprocesses, Docker Desktop) | No `--reload` for agent work, dedicated MCP thread, CI on Windows |
 | Key leakage | Keychain only, redaction, no keys in the renderer, logs or sandbox; tests for redaction |
@@ -1221,11 +1230,11 @@ H.E.X runs on the user's own computer only. There is no cloud deployment, no clo
 | D86 | **Final draft for the presentation: everything unbuilt moves to future scope (2026-11-22).** The owner closed the scope: no new features before the presentation. The README now has a "Status and future scope" section listing what is not built (cloud P9, publishing apps to a URL, live preview and image input, browser tests, built-in database and sign-in, plan approval and milestone undo, one run view for observability, bundled backend and signed installers, automatic Git setup and a direct-folder mode, the scikit-learn baseline and E2, E3, E6) with the reason and the research behind each; the same items are the deferred list in CLAUDE.md. Known limits are stated there too: the installer holds the desktop app only, only the macOS installer was tried, builds are unsigned, and the E6 labels were written by the assistant (D85) | Building more before the presentation | Asked by the user (2026-11-22) |
 | D87 | **Cloud deployment removed from scope (2026-11-27).** The course this project was built for is complete, and the owner removed the cloud entirely: H.E.X is a local-first desktop app. Phase P9, §18.2's Google Cloud design and requirement 11 are dropped; an Azure VM deployment tried on 2026-11-25 was never committed and its scripts were deleted. The course-era requirement table (§16) and rules are kept only as history | Keep P9 as planned future work | Asked by the owner (2026-11-27) |
 | D88 ⟲ | (framework rule "LangGraph and CrewAI only" superseded by D89: LangGraph only) **Google ADK replaced by LangGraph (2026-11-27).** With the course complete, the owner asked for the orchestration framework to change from Google ADK to LangGraph, using LangGraph features only, with everything else unchanged. The run workflow (prepare → plan → execute → finalize), the per-task reflection loop (coder → review gate → decide, ended by a conditional edge or the round limit), the chat conversation (context → router → answer | clarify | run), the mission runner and the research tool loop (agent ⇄ `ToolNode`) are LangGraph `StateGraph`s. Single structured calls (PM scoping, validators, research questions) run as one-node graphs so each still shows as one agent. Every model call goes through `ProviderRouter` via `HexChatModel` (a LangChain `BaseChatModel`, no LangChain provider integrations); the structured-output guard (valid → one repair → fallback) is kept. TelemetryHub receives LangGraph callbacks (node_start/node_end, model_start/end/error, tool_start/end/error) and opens OpenTelemetry spans named as before (`invoke_agent`, `call_llm`, `execute_tool`) so the Traces view is unchanged; events are schema v9 with framework "langgraph" ("adk" stays readable for old runs). Graphs run in memory with no checkpointer (Postgres stays the source of truth); LangSmith tracing is off. CrewAI, A2A (the client now uses the a2a-sdk client directly), MCP, the sandbox, the database and the UI are unchanged; `google-adk` and `spikes/adk_a2a/` are removed | Keep ADK; LangChain agents (`create_agent`); a LangGraph Postgres checkpointer | Asked by the owner (2026-11-27) |
-| D89 | **CrewAI and A2A removed; workers are LangGraph agents; missions become LangGraph graphs with subgraphs (2026-12-09; planned, being built on branch `product-v1`, not built yet).** Worker personas (and QA writing acceptance tests, and the chat planner and coder) run as LangGraph tool-loop agent graphs (agent ⇄ `ToolNode`, the pattern the researcher already uses) inside the main backend process, using `HexChatModel` through `ProviderRouter` and the same MCP workspace tools. The separate CrewAI crew service (port 8766) and A2A are removed. The mission's control flow becomes a LangGraph graph (load → milestone → acceptance tests → features → validate → finish) with "build one feature" as a compiled subgraph with its own state; the chat run's per-task reflection loop becomes a real subgraph. No checkpointer (D88 kept): the database stays the source of truth. Messaging coordination stays (a worker without board tools); A2A resend and dedupe go. Old runs' "crewai" and `a2a_message` events stay readable. Supersedes D88's framework rule "LangGraph and CrewAI only": the rule is now LangGraph only | Keep CrewAI; write an own loop with no framework | CrewAI was used only as one-agent crews (delegation and memory off), it needed a second process and about 220 MB of libraries (lancedb, pyarrow), and the mission was one opaque LangGraph node. Asked by the owner (2026-12-09) |
-| D90 | **SQLite replaces PostgreSQL (2026-12-09; planned, being built on branch `product-v1`, not built yet).** One SQLite file in the app's data folder, WAL mode, every transaction `BEGIN IMMEDIATE` with a busy timeout (replaces row locks; keeps the gap-free event `seq` and the hash chain). An in-process notifier after commit replaces `LISTEN/NOTIFY` (possible because D89 leaves one process), plus a short safety poll. The 21 Alembic migrations are squashed into one SQLite baseline that runs automatically at backend startup. Existing PostgreSQL data is not migrated. Supersedes D30's PostgreSQL `LISTEN/NOTIFY` push | Keep PostgreSQL in Docker; embedded PostgreSQL | A product should not need a database server. Asked by the owner (2026-12-09) |
-| D91 | **File-style memory replaces ChromaDB memory (2026-12-09; planned, being built on branch `product-v1`, not built yet).** ChromaDB memory worked only with Ollama and only for chat edits, and added about 90 MB. Comparable tools (checked 2026-12-09: Agent Orchestrator has no memory of its own; Claude Code and Cline load Markdown files; Cursor uses rules files; Hermes uses two small capped Markdown files plus SQLite full-text search) use files, not vector databases. So: (1) the coding standards in `docs/standards` become a built-in `coding-standards` skill; (2) a project's own `AGENTS.md` or `CLAUDE.md` is included in every agent prompt (capped at 8,000 characters, marked like other project text); (3) a small project memory (decisions from the user's scoping answers, lessons from features that failed then passed; at most 300 characters each, 2,500 characters injected, newest first) is written by H.E.X from recorded facts without a model call, stored in the app database (not the user's repository), and viewable and editable by the user. Future scope: an agent `remember` tool, FTS5 search over past missions | Keep ChromaDB; remove memory entirely | Comparable tools use files, not vector databases, and files work with every provider and need no extra library. Asked by the owner (2026-12-09) |
-| D92 | **The desktop app starts and stops its own backend (2026-12-09; planned, being built on branch `product-v1`, not built yet).** A per-launch free loopback port and random token (the token goes only to the backend process and the renderer), data in the app's user-data folder, logs to a file, a starting/failed screen with Restart, stop on quit (process tree on Windows), single instance. Developers can attach to a running backend. Readiness shows Docker, sandbox images (with a download button) and Git | Keep `npm start` and `npm run backend` | A user installing the app should not run a terminal command first. Asked by the owner (2026-12-09) |
-| D93 | **The installer bundles Python (2026-12-09; built on branch `product-v1` on 2026-12-10, tested on macOS arm64 only).** A relocatable python-build-standalone interpreter (what `uv python install 3.12` uses) with the locked dependencies installed into it (`uv export` then `uv pip install`, wheels only), and the backend code, as electron-builder extra resources (`scripts/bundle-backend.mjs`, run by `npm run package`, which ends with a self-test `python -m app --check` on the bundle); macOS and Windows; no paid certificate: the macOS app is signed ad hoc (`identity: '-'`, so the seal is valid and Apple Silicon runs it; hardened runtime off), Windows is unsigned. The desktop app's `node_modules` is not copied (electron-vite bundles it). The Windows and macOS-x64 installers are built by a manual GitHub Actions workflow (`.github/workflows/release.yml`), and both are untested until run. Docker Desktop stays required for the sandbox. Supersedes D81's "the installer holds the desktop app only" | PyInstaller (rejected: the backend starts itself as sub-processes with `sys.executable -m …` and has many compiled libraries); signing now (needs paid certificates) | An installed app must run without a separate Python setup. Asked by the owner (2026-12-09) |
+| D89 | **CrewAI and A2A removed; workers are LangGraph agents; missions become LangGraph graphs with subgraphs (2026-12-09; built on branch `product-v1` on 2026-12-09).** Worker personas (and QA writing acceptance tests, and the chat planner and coder) run as LangGraph tool-loop agent graphs (agent ⇄ `ToolNode`, the pattern the researcher already uses) inside the main backend process, using `HexChatModel` through `ProviderRouter` and the same MCP workspace tools. The separate CrewAI crew service (port 8766) and A2A are removed. The mission's control flow becomes a LangGraph graph (load → milestone → acceptance tests → features → validate → finish) with "build one feature" as a compiled subgraph with its own state; the chat run's per-task reflection loop becomes a real subgraph. No checkpointer (D88 kept): the database stays the source of truth. Messaging coordination stays (a worker without board tools); A2A resend and dedupe go. Old runs' "crewai" and `a2a_message` events stay readable. Supersedes D88's framework rule "LangGraph and CrewAI only": the rule is now LangGraph only | Keep CrewAI; write an own loop with no framework | CrewAI was used only as one-agent crews (delegation and memory off), it needed a second process and about 220 MB of libraries (lancedb, pyarrow), and the mission was one opaque LangGraph node. Asked by the owner (2026-12-09) Built as planned: workers run as LangGraph tool loops in the backend process (`app/agents/worker_graph.py`, `execute.py`); the mission is a LangGraph graph with a build-a-feature subgraph (`app/missions/graph.py`); the chat run's reflection loop is a real subgraph; the desktop's A2A and Messages tabs are gone; one backend process (no crew service on 8766). |
+| D90 | **SQLite replaces PostgreSQL (2026-12-09; built on branch `product-v1` on 2026-12-09).** One SQLite file in the app's data folder, WAL mode, every transaction `BEGIN IMMEDIATE` with a busy timeout (replaces row locks; keeps the gap-free event `seq` and the hash chain). An in-process notifier after commit replaces `LISTEN/NOTIFY` (possible because D89 leaves one process), plus a short safety poll. The 21 Alembic migrations are squashed into one SQLite baseline that runs automatically at backend startup. Existing PostgreSQL data is not migrated. Supersedes D30's PostgreSQL `LISTEN/NOTIFY` push | Keep PostgreSQL in Docker; embedded PostgreSQL | A product should not need a database server. Asked by the owner (2026-12-09) Built as planned: `hexmind.db` in the data folder (`app/db/session.py`, `app/db/migrate.py`); `npm run db:up` and `db:migrate` and the Postgres container are gone; later migrations (`0002_report_data`, `0003_project_memory`) follow the baseline. |
+| D91 | **File-style memory replaces ChromaDB memory (2026-12-09; built on branch `product-v1` on 2026-12-09, in two parts).** ChromaDB memory worked only with Ollama and only for chat edits, and added about 90 MB. Comparable tools (checked 2026-12-09: Agent Orchestrator has no memory of its own; Claude Code and Cline load Markdown files; Cursor uses rules files; Hermes uses two small capped Markdown files plus SQLite full-text search) use files, not vector databases. So: (1) the coding standards in `docs/standards` become a built-in `coding-standards` skill; (2) a project's own `AGENTS.md` or `CLAUDE.md` is included in every agent prompt (capped at 8,000 characters, marked like other project text); (3) a small project memory (decisions from the user's scoping answers, lessons from features that failed then passed; at most 300 characters each, 2,500 characters injected, newest first) is written by H.E.X from recorded facts without a model call, stored in the app database (not the user's repository), and viewable and editable by the user. Future scope: an agent `remember` tool, FTS5 search over past missions | Keep ChromaDB; remove memory entirely | Comparable tools use files, not vector databases, and files work with every provider and need no extra library. Asked by the owner (2026-12-09) Built: part 1 removed `app/memory/` and ChromaDB, moved the standards to the built-in skill `apps/backend/app/skills/builtin/coding-standards/` and added `app/context/project_notes.py`; part 2 added the `project_memory` table, `app/memory_notes.py`, the API under `/api/projects/{id}/memory` and the Memory panel in Settings. |
+| D92 | **The desktop app starts and stops its own backend (2026-12-09; built on branch `product-v1` on 2026-12-10).** A per-launch free loopback port and random token (the token goes only to the backend process and the renderer), data in the app's user-data folder, logs to a file, a starting/failed screen with Restart, stop on quit (process tree on Windows), single instance. Developers can attach to a running backend. Readiness shows Docker, sandbox images (with a download button) and Git | Keep `npm start` and `npm run backend` | A user installing the app should not run a terminal command first. Asked by the owner (2026-12-09) Built as planned: `apps/desktop/src/main/backend.ts` (BackendManager: data in `<userData>/data`, logs in `<userData>/logs/backend.log`, attach mode with `HEXMIND_BACKEND_URL` and `HEXMIND_API_TOKEN`); the preload has 5 allow-listed calls; `GET /api/system/readiness` and `POST /api/sandbox/images`; `npm start` opens the app, which starts its backend, `npm run backend` starts the backend alone, `npm run dev:backend` adds reload; `desktop.env` is gone. |
+| D93 | **The installer bundles Python (2026-12-09; built on branch `product-v1` on 2026-12-10, tested on macOS arm64 only).** A relocatable python-build-standalone interpreter (what `uv python install 3.12` uses) with the locked dependencies installed into it (`uv export` then `uv pip install`, wheels only), and the backend code, as electron-builder extra resources (`scripts/bundle-backend.mjs`, run by `npm run package`, which ends with a self-test `python -m app --check` on the bundle); macOS and Windows; no paid certificate: the macOS app is signed ad hoc (`identity: '-'`, so the seal is valid and Apple Silicon runs it; hardened runtime off), Windows is unsigned. The desktop app's `node_modules` is not copied (electron-vite bundles it). The Windows and macOS-x64 installers are built by a manual GitHub Actions workflow (`.github/workflows/release.yml`), and both are untested until run. Docker Desktop stays required for the sandbox. Supersedes D81's "the installer holds the desktop app only" | PyInstaller (rejected: the backend starts itself as sub-processes with `sys.executable -m …` and has many compiled libraries); signing now (needs paid certificates) | An installed app must run without a separate Python setup. Asked by the owner (2026-12-09) Measured on the owner's Mac (arm64): the dmg is 172.6 MB, the installed app 451 MB. The installed app keeps its data in `H.E.X Mind` and development runs in `H.E.X Mind (dev)`; the bundled Python never writes bytecode into the signed app. The release workflow has not been run yet. |
 | D94 | **A report for every mission (2026-12-09; built on branch `product-v1`).** After each mission: a Report tab, `GET /api/missions/{id}/report` (JSON) and `/report.md`, and an option to add `HEX-REPORT.md` to the project on Apply. Contents: summary (wall time, active time, time waiting for the user, paused time, backend uptime and restarts), per agent (working time, calls, tokens in/cached/out, cost, attempts, files, skills, plugins), per feature, per milestone validators, per model, process counts, changes. Data fixes it needs: `Mission.started_at` was never written (so no mission duration existed anywhere), `llm_calls` gains `agent_id` and `cached_input_tokens`, `/api/health` gains `started_at` and `uptime_s`. Never fabricated: unknown values say unknown, and unpriced calls are counted and stated | A report only in the UI; estimating missing values | The user needs one place to see what a mission did, how long it took and what it cost, from recorded data only. Asked by the owner (2026-12-09). Built as planned, with these details: the report is `app/reports/mission_report.py`; a mission whose `started_at` was never written (older ones) uses the first time it ran, then its first event, and says so; time waiting is the union of `needs` intervals (an unanswered need counts to the end and is flagged); paused time comes from `mission_status_changed` events; restarts are counted from the pause the backend writes at startup; per-agent figures count only agents whose `agent_started` kind is `agent` or `llm`, and calls join agents through the new `llm_calls.agent_id` (older calls are grouped by persona or purpose and labelled); a new event `attempt_rejected` (schema v10) records why an attempt was turned down, and a provider outage is recorded as not counted; "Report ready" is posted to the chat when a mission completes, fails or is stopped; Apply has an option "Add the report to the project" (`HEX-REPORT.md` in the apply commit) |
 
 **Carried over (still valid):**
@@ -1258,7 +1267,7 @@ H.E.X Mind is **Shrey Tiwari's project**; he owns every component and decision.
 
 ### 23.2 Working rules (for Claude Code and any contributor)
 1. Read this PRD and inspect the repo before changing anything. Work **one phase at a time** (§18.1). Each phase ends in a working vertical slice.
-2. Spike unfamiliar framework APIs before building on them; re-run the LangGraph, A2A and telemetry tests after upgrading LangGraph, CrewAI or a2a-sdk.
+2. Spike unfamiliar framework APIs before building on them; re-run the LangGraph and telemetry tests after upgrading LangGraph or langchain-core (CrewAI and a2a-sdk were removed in D89).
 3. Run all relevant tests, type checks and builds. **Report only verified results**, including failures.
 4. Never run two pytest sessions at once.
 5. Ask before adding significant dependencies or changing a decision in §21. Record changes in §21.

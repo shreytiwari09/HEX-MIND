@@ -175,7 +175,7 @@ async def test_refresh_saves_a_cache_that_other_processes_and_offline_runs_use(
     assert (status.models, status.stale, status.age_s) == (5, False, 0)
     assert (tmp_path / "catalog" / "models.dev.json").is_file()
 
-    # A different process (the crew service) reads the same file without any network.
+    # A different process reads the same file without any network.
     def offline(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("offline")
 
