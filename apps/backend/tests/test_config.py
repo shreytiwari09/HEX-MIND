@@ -65,3 +65,40 @@ def test_an_explicit_sqlite_url_is_kept(tmp_path: Path) -> None:
     url = f"sqlite+aiosqlite:///{(tmp_path / 'other.db').as_posix()}"
 
     assert Settings(api_token=TOKEN, database_url=url, _env_file=None).database_url == url
+
+
+def test_the_default_data_dir_depends_on_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import default_data_dir
+
+    monkeypatch.setattr(Path, "home", lambda: Path("/home/ana"))
+
+    assert default_data_dir("darwin", {}) == Path("/home/ana/Library/Application Support/hexmind")
+    assert default_data_dir("linux", {}) == Path("/home/ana/.local/share/hexmind")
+    assert default_data_dir("win32", {"LOCALAPPDATA": "C:/Users/ana/AppData/Local"}) == Path(
+        "C:/Users/ana/AppData/Local/hexmind"
+    )
+    # Windows without the variable falls back to the home folder, like Linux.
+    assert default_data_dir("win32", {}) == Path("/home/ana/.local/share/hexmind")
+
+
+def test_a_missing_env_file_is_fine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed app has no repository .env: everything comes from the environment."""
+    monkeypatch.setenv("HEXMIND_API_TOKEN", TOKEN)
+    monkeypatch.setenv("HEXMIND_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("HEXMIND_PORT", "54321")
+
+    settings = Settings(_env_file=tmp_path / "does-not-exist.env")  # type: ignore[call-arg]
+
+    assert settings.api_token == TOKEN and settings.port == 54321
+    assert settings.data_dir == tmp_path
+
+
+def test_cors_origins_from_the_environment_keep_the_installed_app_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HEXMIND_API_TOKEN", TOKEN)
+    monkeypatch.setenv("HEXMIND_CORS_ORIGINS", '["http://localhost:5199"]')
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.cors_origins == ["http://localhost:5199", "app://hexmind"]

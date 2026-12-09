@@ -1,11 +1,13 @@
 import logging
 import os
+import sys
 
 # LangChain (used by LangGraph) can send traces to LangSmith. Nothing leaves this machine, so
 # tracing is off unless someone sets these on purpose. Set before any LangChain import.
 os.environ.setdefault("LANGSMITH_TRACING", "false")
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
+from collections.abc import Mapping  # noqa: E402
 from functools import lru_cache  # noqa: E402
 from ipaddress import ip_address  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -17,11 +19,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402
 # apps/backend/app/config.py -> repository root
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
-DEFAULT_DATA_DIR = (
-    Path(os.environ["LOCALAPPDATA"]) / "hexmind"
-    if os.name == "nt" and "LOCALAPPDATA" in os.environ
-    else Path.home() / ".local" / "share" / "hexmind"
-)
+
+def default_data_dir(platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> Path:
+    """Where the app keeps its files when HEXMIND_DATA_DIR is not set (the desktop app sets it
+    to its own user-data folder): Application Support on macOS, %LOCALAPPDATA% on Windows,
+    ~/.local/share elsewhere."""
+    if platform == "win32" and "LOCALAPPDATA" in environ:
+        return Path(environ["LOCALAPPDATA"]) / "hexmind"
+    if platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "hexmind"
+    return Path.home() / ".local" / "share" / "hexmind"
+
+
+DEFAULT_DATA_DIR = default_data_dir()
 
 
 INSTALLED_APP_ORIGIN = "app://hexmind"

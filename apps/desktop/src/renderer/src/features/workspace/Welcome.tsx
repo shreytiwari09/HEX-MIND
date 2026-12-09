@@ -2,6 +2,7 @@ import { Check, FolderOpen, KeyRound, Rocket } from 'lucide-react'
 
 import { BrandMark } from '../../components/BrandMark'
 import type { BackendStatus } from '../../hooks/useBackendHealth'
+import type { SystemReadinessState } from './useSystemReadiness'
 import { shortcutLabel } from '../palette/commands'
 import type { Workspace } from './useWorkspace'
 
@@ -12,6 +13,8 @@ interface Props {
   hasModels?: boolean | null
   onOpenModels?: () => void
   onStartMission?: () => void
+  /** Docker, sandbox images and Git on this computer. */
+  system?: SystemReadinessState
 }
 
 export const PROVIDER_LABELS: Record<string, string> = {
@@ -28,7 +31,7 @@ export function shortPath(path: string, max = 64): string {
   return `${home.slice(0, keep)}…${home.slice(home.length - keep)}`
 }
 
-export function Welcome({ status, workspace, hasModels = null, onOpenModels, onStartMission }: Props) {
+export function Welcome({ status, workspace, hasModels = null, onOpenModels, onStartMission, system }: Props) {
   const connected = status.kind === 'connected'
   const health = connected ? status.health : null
   const providers = health ? Object.values(health.providers) : []
@@ -147,6 +150,7 @@ export function Welcome({ status, workspace, hasModels = null, onOpenModels, onS
             ok={health?.db === 'ok'}
             value={health ? (health.db === 'ok' ? 'Connected' : 'Unavailable') : 'Unknown'}
           />
+          {system?.readiness && <SystemRows system={system} />}
           {providers.map((p) => (
             <ReadinessRow
               key={p.provider}
@@ -162,13 +166,74 @@ export function Welcome({ status, workspace, hasModels = null, onOpenModels, onS
   )
 }
 
-function ReadinessRow({ label, ok, value, detail }: { label: string; ok: boolean; value: string; detail?: string }) {
+function ReadinessRow({
+  label,
+  ok,
+  value,
+  detail,
+  action
+}: {
+  label: string
+  ok: boolean
+  value: string
+  detail?: string
+  action?: React.ReactNode
+}) {
   return (
     <div className="readiness__row">
       <dt>{label}</dt>
       <dd data-ok={ok} title={detail}>
         {value}
+        {action}
       </dd>
     </div>
+  )
+}
+
+/** Docker, the sandbox images (with a download button) and Git. */
+function SystemRows({ system }: { system: SystemReadinessState }) {
+  const { readiness, downloadImages } = system
+  if (!readiness) return null
+  const names = Object.keys(readiness.images)
+  const missing = names.filter((name) => !readiness.images[name])
+  const pulling = readiness.pull.state === 'pulling'
+  const failed = readiness.pull.state === 'failed' && missing.length > 0
+  const imagesValue = !readiness.docker
+    ? 'Needs Docker'
+    : pulling
+      ? `Downloading${readiness.pull.image ? ` ${readiness.pull.image}` : ''}…`
+      : missing.length === 0
+        ? 'Downloaded'
+        : failed
+          ? 'Download failed'
+          : `${missing.length} of ${names.length} to download`
+  return (
+    <>
+      <ReadinessRow
+        label="Docker"
+        ok={readiness.docker}
+        value={readiness.docker ? 'Running' : 'Not running'}
+        detail={readiness.docker_error ?? undefined}
+      />
+      <ReadinessRow
+        label="Sandbox images"
+        ok={readiness.docker && missing.length === 0}
+        value={imagesValue}
+        detail={failed ? (readiness.pull.message ?? undefined) : missing.join(', ')}
+        action={
+          readiness.docker && missing.length > 0 && !pulling ? (
+            <button type="button" className="button button--small" onClick={downloadImages}>
+              {failed ? 'Try again' : 'Download sandbox images'}
+            </button>
+          ) : undefined
+        }
+      />
+      {failed && readiness.pull.message && (
+        <p className="readiness__note" role="alert">
+          {readiness.pull.message}
+        </p>
+      )}
+      <ReadinessRow label="Git" ok={readiness.git} value={readiness.git ? 'Installed' : 'Not installed'} />
+    </>
   )
 }

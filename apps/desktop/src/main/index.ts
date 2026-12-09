@@ -2,24 +2,23 @@ import { join } from 'node:path'
 
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMainInvokeEvent } from 'electron'
 
-import { IPC, type AppInfo, type BackendConfig } from '../preload/api'
+import { IPC, type AppInfo } from '../preload/api'
 import { APP_ORIGIN, APP_SCHEME, fileUrl, resolveAppFile } from './appProtocol'
-import { envFiles, loadEnvFiles } from './connection'
+import { BackendManager } from './backend'
 import { openableInBrowser } from './links'
 
 /** Set by electron-vite while running `electron-vite dev`. */
 const devServerUrl = process.env['ELECTRON_RENDERER_URL']
 
-function loadRootEnv(): void {
-  // From source the backend and the desktop app share the repository-root .env; the
-  // installed app reads the connection file `npm run setup` writes (port and token only).
-  // process.loadEnvFile never overrides a variable that is already set, so the first wins.
-  loadEnvFiles(envFiles(app.getAppPath(), app.getPath('appData')))
-}
-
-function backendConfig(): BackendConfig {
-  const port = Number(process.env['HEXMIND_PORT'] ?? 8765)
-  return { url: `http://127.0.0.1:${port}`, token: process.env['HEXMIND_API_TOKEN'] || null }
+function startBackend(): BackendManager {
+  return new BackendManager({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    userDataDir: app.getPath('userData'),
+    devServerUrl
+  })
 }
 
 function isAppUrl(url: string): boolean {
@@ -33,10 +32,19 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
   if (!isAppUrl(url)) throw new Error(`Rejected IPC from untrusted frame: ${url}`)
 }
 
-function registerIpc(): void {
+function registerIpc(backend: BackendManager): void {
   ipcMain.handle(IPC.getBackend, (event) => {
     assertTrustedSender(event)
-    return backendConfig()
+    return backend.config
+  })
+  ipcMain.handle(IPC.backendStatus, (event) => {
+    assertTrustedSender(event)
+    return backend.status
+  })
+  ipcMain.handle(IPC.restartBackend, (event) => {
+    assertTrustedSender(event)
+    // Progress comes back as status pushes; the call itself returns at once.
+    void backend.restart()
   })
   ipcMain.handle(IPC.appInfo, (event): AppInfo => {
     assertTrustedSender(event)
@@ -59,7 +67,7 @@ function registerIpc(): void {
   })
 }
 
-function createWindow(): void {
+function createWindow(backend: BackendManager): void {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -78,6 +86,10 @@ function createWindow(): void {
   })
 
   win.once('ready-to-show', () => win.show())
+  const unsubscribe = backend.onStatus((status) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.backendStatusChanged, status)
+  })
+  win.once('closed', unsubscribe)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (openableInBrowser(url)) void shell.openExternal(url)
@@ -96,8 +108,6 @@ function createWindow(): void {
   }
 }
 
-loadRootEnv()
-
 // Must run before the app is ready. "standard" gives app:// pages a real origin.
 protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }
@@ -112,15 +122,48 @@ function serveRenderer(): void {
   })
 }
 
-app.whenReady().then(() => {
-  if (!devServerUrl) serveRenderer()
-  registerIpc()
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
+// One app at a time: a second launch would start a second backend on the same data.
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  let backend: BackendManager | null = null
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+
+  app.whenReady().then(() => {
+    if (!devServerUrl) serveRenderer()
+    const manager = startBackend()
+    backend = manager
+    registerIpc(manager)
+    createWindow(manager)
+    void manager.start() // the window shows "Starting H.E.X…" until the backend answers
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(manager)
+    })
+  })
+
+  // Hold the quit until the backend and its children are gone (at most 10 s).
+  let stopped = false
+  app.on('before-quit', (event) => {
+    if (stopped || !backend) return
+    event.preventDefault()
+    stopped = true
+    const manager = backend
+    void Promise.race([manager.stop(), new Promise((resolve) => setTimeout(resolve, 10_000))]).finally(() => {
+      manager.killNow()
+      app.quit()
+    })
+  })
+  // If the app dies some other way, do not leave the backend behind.
+  process.on('exit', () => backend?.killNow())
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => app.quit())
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

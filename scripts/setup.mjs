@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 // One-time setup for H.E.X Mind on macOS, Windows or Linux: `npm run setup`.
-// Checks the tools it needs, creates .env with fresh random secrets (never printed), installs
-// the desktop and backend dependencies, pulls the sandbox images, and writes the installed app's
-// connection file (port and token only). The database needs no step: the backend creates and
-// migrates its SQLite file when it starts.
+// Checks the tools it needs, creates .env with fresh random secrets (never printed; only
+// `npm run backend` reads it, the desktop app starts its own backend with its own token),
+// installs the desktop and backend dependencies, and pulls the sandbox images. The database needs
+// no step: the backend creates and migrates its SQLite file when it starts. (The app can also
+// download the sandbox images itself, from its Welcome screen.)
 // Safe to run again: it never overwrites an existing .env.
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const windows = process.platform === 'win32'
+// Keep in sync with `sandbox_images` in apps/backend/app/config.py (the backend's own list,
+// which the Welcome screen's readiness check and download button use).
 const SANDBOX_IMAGES = ['node:22-alpine', 'python:3.11-slim']
 const skipImages = process.argv.includes('--skip-images')
 
@@ -55,15 +57,6 @@ if (existsSync(envPath)) {
   ok('Created .env with a new access token (add model keys in the app, not here)')
 }
 
-// Read only the two values the desktop app needs; nothing is printed.
-const envText = readFileSync(envPath, 'utf8')
-// Same leniency as the backend: optional `export`, spaces around =, optional quotes.
-const value = (name) =>
-  envText.match(new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*(.*)$`, 'm'))?.[1]?.trim().replace(/^(['"])(.*)\1$/, '$2') ?? ''
-const port = value('HEXMIND_PORT') || '8765'
-const token = value('HEXMIND_API_TOKEN')
-if (!token) fail('.env has no HEXMIND_API_TOKEN', 'Delete .env and run `npm run setup` again to create a fresh one')
-
 // ---------- 3. Dependencies ----------
 say('Installing the desktop app (npm)…')
 if (!run('npm', ['install', '--no-audit', '--no-fund'])) fail('npm install failed (see above)')
@@ -82,22 +75,9 @@ if (!skipImages) {
   ok('Sandbox images')
 }
 
-// ---------- 5. Connection file for the installed app ----------
-// Same folder Electron calls appData on each system (see apps/desktop/src/main/connection.ts).
-const appData = windows
-  ? process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')
-  : process.platform === 'darwin'
-    ? join(homedir(), 'Library', 'Application Support')
-    : process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-const connection = join(appData, 'hexmind', 'desktop.env')
-mkdirSync(dirname(connection), { recursive: true })
-writeFileSync(connection, `# Written by npm run setup: how the desktop app reaches the local backend.\nHEXMIND_PORT=${port}\nHEXMIND_API_TOKEN=${token}\n`, { mode: 0o600 })
-if (!windows) chmodSync(connection, 0o600)
-ok('Desktop app connection saved')
-
 console.log(`
 \x1b[1mH.E.X Mind is set up.\x1b[0m
-  Start it:            npm start
-  Build an installer:  npm run package   (then start the backend with: npm run backend)
+  Start it:            npm start   (the app starts its own backend)
+  Build an installer:  npm run package
   Add a model key:     in the app, Models & Keys → Connections (free Groq or Gemini keys work)
 `)

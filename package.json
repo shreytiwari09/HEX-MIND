@@ -13,7 +13,7 @@
     "package": "npm run package -w @hexmind/desktop",
     "postinstall": "node -e \"const f='./node_modules/electron/install.js';require('fs').existsSync(f)&&require(f)\"",
     "dev": "npm run dev -w @hexmind/desktop",
-    "dev:backend": "uv --directory apps/backend run python -m app",
+    "dev:backend": "uv --directory apps/backend run python -m app --reload",
     "gen:events": "uv --directory apps/backend run python -m app.events.export_schema ../desktop/src/renderer/src/generated/events.schema.json && json2ts --input apps/desktop/src/renderer/src/generated/events.schema.json --output apps/desktop/src/renderer/src/generated/events.ts --bannerComment \"/* Generated from the backend event schema (apps/backend/app/events/schema.py). Do not edit; run: npm run gen:events */\"",
     "build": "npm run build -w @hexmind/desktop",
     "typecheck": "npm run typecheck -w @hexmind/desktop",

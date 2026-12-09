@@ -44,6 +44,22 @@ export interface HealthInfo {
   providers: Record<string, ProviderHealth>
 }
 
+/** GET /api/system/readiness (apps/backend/app/api/system.py). */
+export interface PullState {
+  state: 'idle' | 'pulling' | 'done' | 'failed'
+  image: string | null
+  message: string | null
+}
+
+export interface SystemReadiness {
+  docker: boolean
+  docker_error: string | null
+  git: boolean
+  /** Sandbox image name -> downloaded on this computer. */
+  images: Record<string, boolean>
+  pull: PullState
+}
+
 export interface Project {
   id: string
   name: string

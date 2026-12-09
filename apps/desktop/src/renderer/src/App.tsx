@@ -16,7 +16,7 @@ import {
   Settings,
   type LucideIcon
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 
 import { BackendStatusPill } from './components/BackendStatusPill'
 import { BrandMark } from './components/BrandMark'
@@ -59,8 +59,10 @@ import { DiffView } from './features/runs/DiffView'
 import { RunEventsPanel } from './features/runs/RunEventsPanel'
 import { TasksPanel } from './features/runs/TasksPanel'
 import { Welcome } from './features/workspace/Welcome'
+import { useSystemReadiness } from './features/workspace/useSystemReadiness'
 import { useWorkspace } from './features/workspace/useWorkspace'
 import { useBackendHealth } from './hooks/useBackendHealth'
+import type { ApiClient } from './lib/api'
 import { useBackend } from './lib/backend'
 
 type View = 'explorer' | 'missions' | 'models' | 'observability' | 'agents' | 'skills' | 'plugins' | 'metrics' | 'experiments' | 'runs' | 'settings'
@@ -84,6 +86,12 @@ type BottomTab = (typeof BOTTOM_TABS)[number]
 
 const SIDEBAR_EMPTY: Record<Exclude<View, 'explorer' | 'missions' | 'models' | 'observability' | 'agents' | 'skills' | 'plugins' | 'metrics' | 'experiments' | 'runs'>, string> = {
   settings: ''
+}
+
+/** The Welcome screen with the Docker, sandbox image and Git checks, which only run while it shows. */
+function WelcomeScreen({ api, ...props }: ComponentProps<typeof Welcome> & { api: ApiClient }) {
+  const system = useSystemReadiness(api, props.status.kind === 'connected')
+  return <Welcome {...props} system={system} />
 }
 
 export function App() {
@@ -557,7 +565,8 @@ export function App() {
         ) : project && editor.state.tabs.length > 0 ? (
           <EditorArea projectId={project.id} editor={editor} />
         ) : (
-          <Welcome
+          <WelcomeScreen
+            api={api}
             status={status}
             workspace={workspace}
             hasModels={hasModels}
