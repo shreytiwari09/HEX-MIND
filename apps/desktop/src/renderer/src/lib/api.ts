@@ -53,6 +53,8 @@ export interface PullState {
 
 export interface SystemReadiness {
   docker: boolean
+  /** Docker Desktop is on this computer (true whenever it is running, too). */
+  docker_installed: boolean
   docker_error: string | null
   git: boolean
   /** Sandbox image name -> downloaded on this computer. */

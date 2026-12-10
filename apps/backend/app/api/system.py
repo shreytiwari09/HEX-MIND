@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.api.deps import ServicesDep, SettingsDep
@@ -22,6 +22,7 @@ class PullState(BaseModel):
 
 class Readiness(BaseModel):
     docker: bool
+    docker_installed: bool = False  # true whenever Docker is running, too
     docker_error: str | None = None
     git: bool
     images: dict[str, bool]  # image name -> present on this computer
@@ -39,13 +40,30 @@ async def get_readiness(request: Request, settings: SettingsDep) -> Readiness:
     (docker, docker_error), git = await asyncio.gather(
         asyncio.to_thread(readiness.docker_status), asyncio.to_thread(readiness.git_installed)
     )
+    installed = docker or await asyncio.to_thread(readiness.docker_installed)
     images = {
         image: docker and await asyncio.to_thread(readiness.image_present, image)
         for image in settings.sandbox_images
     }
     return Readiness(
-        docker=docker, docker_error=docker_error, git=git, images=images, pull=_pull(request)
+        docker=docker,
+        docker_installed=installed,
+        docker_error=docker_error,
+        git=git,
+        images=images,
+        pull=_pull(request),
     )
+
+
+@router.post("/system/docker/start", status_code=status.HTTP_202_ACCEPTED)
+async def start_docker() -> dict[str, bool]:
+    """Open Docker Desktop (fixed command, no input). Returns at once; the Welcome screen
+    polls the readiness endpoint until the daemon answers."""
+    try:
+        await asyncio.to_thread(readiness.start_docker_desktop)
+    except readiness.DockerStartError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return {"started": True}
 
 
 async def _pull_missing(request: Request, images: list[str]) -> None:

@@ -8,6 +8,7 @@ import { spawn as nodeSpawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import type { BackendConfig, BackendStatus } from '../preload/api'
@@ -75,6 +76,8 @@ export interface BackendManagerOptions extends CommandContext {
   userDataDir: string
   /** The dev server's URL when running `electron-vite dev`; its origin is allowed by the backend's CORS. */
   devServerUrl?: string
+  /** The user's home folder (macOS: `~/.docker/bin` goes on the backend's PATH). Default: `os.homedir()`. */
+  homeDir?: string
   /** The environment of the app. Attach mode needs HEXMIND_BACKEND_URL and HEXMIND_API_TOKEN. */
   env?: NodeJS.ProcessEnv
   spawn?: (command: string, args: string[], options: SpawnOptions) => ChildHandle
@@ -91,6 +94,24 @@ export interface BackendManagerOptions extends CommandContext {
   stopGraceMs?: number
   /** How long the backend gets to answer its first health check. */
   readyTimeoutMs?: number
+}
+
+/** Where the Docker CLI and Homebrew tools live on macOS. An app opened from Finder or the Dock
+ * gets only `/usr/bin:/bin:/usr/sbin:/sbin`, so `docker` would not be found without these. */
+export function macToolDirs(home: string): string[] {
+  return [
+    '/usr/local/bin',
+    '/opt/homebrew/bin',
+    '/Applications/Docker.app/Contents/Resources/bin',
+    join(home, '.docker', 'bin')
+  ]
+}
+
+/** Appends the folders that are missing, after the ones already there (the user's PATH wins). */
+export function appendToPath(current: string | undefined, dirs: string[]): string {
+  const parts = (current ?? '').split(':').filter(Boolean)
+  for (const dir of dirs) if (!parts.includes(dir)) parts.push(dir)
+  return parts.join(':')
 }
 
 export function pickFreePort(): Promise<number> {
@@ -301,6 +322,7 @@ export class BackendManager {
     const env: NodeJS.ProcessEnv = { ...(this.o.env ?? process.env) }
     delete env['ELECTRON_RUN_AS_NODE'] // some editors set it; the backend must not inherit it
     const origin = this.o.devServerUrl ? new URL(this.o.devServerUrl).origin : INSTALLED_APP_ORIGIN
+    if (this.o.platform === 'darwin') env['PATH'] = appendToPath(env['PATH'], macToolDirs(this.o.homeDir ?? homedir()))
     return {
       ...env,
       HEXMIND_HOST: '127.0.0.1',

@@ -1,9 +1,11 @@
 import { Check, FolderOpen, KeyRound, Rocket } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
 import { BrandMark } from '../../components/BrandMark'
 import type { BackendStatus } from '../../hooks/useBackendHealth'
+import type { SystemReadiness } from '../../lib/api'
 import type { SystemReadinessState } from './useSystemReadiness'
-import { shortcutLabel } from '../palette/commands'
+import { isMac, shortcutLabel } from '../palette/commands'
 import type { Workspace } from './useWorkspace'
 
 interface Props {
@@ -15,7 +17,12 @@ interface Props {
   onStartMission?: () => void
   /** Docker, sandbox images and Git on this computer. */
   system?: SystemReadinessState
+  /** Which Git instructions to show; defaults to the platform this window runs on. */
+  mac?: boolean
 }
+
+export const DOCKER_URL = 'https://www.docker.com/products/docker-desktop/'
+export const GIT_URL = 'https://git-scm.com/downloads'
 
 export const PROVIDER_LABELS: Record<string, string> = {
   ollama: 'Ollama (local)',
@@ -31,7 +38,7 @@ export function shortPath(path: string, max = 64): string {
   return `${home.slice(0, keep)}…${home.slice(home.length - keep)}`
 }
 
-export function Welcome({ status, workspace, hasModels = null, onOpenModels, onStartMission, system }: Props) {
+export function Welcome({ status, workspace, hasModels = null, onOpenModels, onStartMission, system, mac = isMac }: Props) {
   const connected = status.kind === 'connected'
   const health = connected ? status.health : null
   const providers = health ? Object.values(health.providers) : []
@@ -94,6 +101,8 @@ export function Welcome({ status, workspace, hasModels = null, onOpenModels, onS
           Could not open workspace: {workspace.error}
         </p>
       )}
+
+      {system?.readiness && <SetupSection system={system} readiness={system.readiness} mac={mac} />}
 
       <section className="welcome__section" aria-label="Get started">
         <h2 className="welcome__heading">Get started</h2>
@@ -190,18 +199,160 @@ function ReadinessRow({
   )
 }
 
-/** Docker, the sandbox images (with a download button) and Git. */
-function SystemRows({ system }: { system: SystemReadinessState }) {
-  const { readiness, downloadImages } = system
-  if (!readiness) return null
+/** What is known about the sandbox images: which are missing and what the download is doing. */
+function imageStatus(readiness: SystemReadiness) {
   const names = Object.keys(readiness.images)
   const missing = names.filter((name) => !readiness.images[name])
   const pulling = readiness.pull.state === 'pulling'
   const failed = readiness.pull.state === 'failed' && missing.length > 0
+  const downloading = `Downloading${readiness.pull.image ? ` ${readiness.pull.image}` : ''}…`
+  return { names, missing, pulling, failed, downloading, done: readiness.docker && missing.length === 0 }
+}
+
+/** True while Docker, Git or a sandbox image is still missing. */
+export function setupIncomplete(readiness: SystemReadiness): boolean {
+  return !readiness.docker || !readiness.git || imageStatus(readiness).missing.length > 0
+}
+
+/** The first thing a new user sees: what this computer still needs, and how to get it. */
+function SetupSection({ system, readiness, mac }: { system: SystemReadinessState; readiness: SystemReadiness; mac: boolean }) {
+  if (!setupIncomplete(readiness)) return null
+  const images = imageStatus(readiness)
+  const dockerInstalled = readiness.docker_installed
+  const gitText = mac ? (
+    <>
+      Keeps track of every change the agents make. Open Terminal and run <code>xcode-select --install</code>, or
+      install it from git-scm.com.
+    </>
+  ) : (
+    'Keeps track of every change the agents make. Install Git for Windows.'
+  )
+  const imagesText = !readiness.docker
+    ? 'After Docker is running.'
+    : images.pulling
+      ? images.downloading
+      : images.failed
+        ? `Download failed${readiness.pull.message ? `: ${readiness.pull.message}` : '.'}`
+        : 'The sandbox needs a few small container images. H.E.X downloads them once.'
+  const rows = [
+    {
+      key: 'docker',
+      done: readiness.docker,
+      title: 'Docker Desktop',
+      text: dockerInstalled
+        ? "Installed, but not running. Open it and wait until it says it's running; H.E.X notices within a few seconds."
+        : "Runs the code the agents write in a sandbox. Install Docker Desktop, open it, and wait until it says it's running.",
+      note: dockerInstalled ? system.dockerStartError : null,
+      action: dockerInstalled ? (
+        <OpenDockerButton onOpen={system.startDocker} error={system.dockerStartError} />
+      ) : (
+        <ExternalLink href={DOCKER_URL}>Get Docker Desktop</ExternalLink>
+      )
+    },
+    {
+      key: 'git',
+      done: readiness.git,
+      title: 'Git',
+      text: gitText,
+      action: <ExternalLink href={GIT_URL}>Get Git</ExternalLink>
+    },
+    {
+      key: 'images',
+      done: images.done,
+      title: 'Sandbox images',
+      text: imagesText,
+      action: (
+        <button
+          type="button"
+          className="button button--small"
+          disabled={!readiness.docker || images.pulling}
+          onClick={system.downloadImages}
+        >
+          {images.failed ? 'Try again' : 'Download sandbox images'}
+        </button>
+      )
+    }
+  ]
+  return (
+    <section className="welcome__section" aria-label="Set up this computer">
+      <h2 className="welcome__heading">Set up this computer</h2>
+      <ol className="steps">
+        {rows.map((row, i) => (
+          <li key={row.key} className="step" data-done={row.done}>
+            <span className="step__marker" aria-hidden="true">
+              {row.done ? <Check size={14} /> : i + 1}
+            </span>
+            <div className="step__body">
+              <span className="step__title">
+                {row.title}
+                {row.done && <span className="visually-hidden"> (done)</span>}
+              </span>
+              <span className="step__text">{row.text}</span>
+              {row.note && (
+                <span className="step__text" role="alert">
+                  {row.note}
+                </span>
+              )}
+            </div>
+            {!row.done && row.action}
+          </li>
+        ))}
+      </ol>
+      <p className="setup__note">
+        H.E.X checks again every few seconds — no need to restart.
+        <button type="button" className="button button--small" onClick={system.refresh}>
+          Check again
+        </button>
+      </p>
+    </section>
+  )
+}
+
+/** How long "Starting Docker Desktop…" stays before the button works again. */
+const DOCKER_START_WAIT_MS = 60000
+
+function OpenDockerButton({ onOpen, error }: { onOpen: () => void; error: string | null }) {
+  const [starting, setStarting] = useState(false)
+  useEffect(() => {
+    if (!starting) return
+    const timer = setTimeout(() => setStarting(false), DOCKER_START_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [starting])
+  useEffect(() => {
+    if (error) setStarting(false)
+  }, [error])
+  return (
+    <button
+      type="button"
+      className="button button--small"
+      disabled={starting}
+      onClick={() => {
+        setStarting(true)
+        onOpen()
+      }}
+    >
+      {starting ? 'Starting Docker Desktop…' : 'Open Docker Desktop'}
+    </button>
+  )
+}
+
+function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a className="button button--small" href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
+/** Docker, the sandbox images (with a download button) and Git. */
+function SystemRows({ system }: { system: SystemReadinessState }) {
+  const { readiness, downloadImages } = system
+  if (!readiness) return null
+  const { names, missing, pulling, failed, downloading } = imageStatus(readiness)
   const imagesValue = !readiness.docker
     ? 'Needs Docker'
     : pulling
-      ? `Downloading${readiness.pull.image ? ` ${readiness.pull.image}` : ''}…`
+      ? downloading
       : missing.length === 0
         ? 'Downloaded'
         : failed
@@ -212,7 +363,7 @@ function SystemRows({ system }: { system: SystemReadinessState }) {
       <ReadinessRow
         label="Docker"
         ok={readiness.docker}
-        value={readiness.docker ? 'Running' : 'Not running'}
+        value={readiness.docker ? 'Running' : readiness.docker_installed ? 'Installed, not running' : 'Not installed'}
         detail={readiness.docker_error ?? undefined}
       />
       <ReadinessRow

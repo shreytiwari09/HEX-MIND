@@ -158,12 +158,40 @@ describe('BackendManager', () => {
         HEXMIND_PORT: '51001',
         HEXMIND_API_TOKEN: 'token-one-aaaaaaaaaaaaaaaa',
         HEXMIND_DATA_DIR: join(dir, 'data'),
-        HEXMIND_CORS_ORIGINS: '["http://localhost:5173"]',
-        PATH: '/usr/bin'
+        HEXMIND_CORS_ORIGINS: '["http://localhost:5173"]'
       })
+      expect(options.env['PATH']).toMatch(/^\/usr\/bin:/)
       expect(options.env['ELECTRON_RUN_AS_NODE']).toBeUndefined()
       expect(options.env['PYTHONDONTWRITEBYTECODE']).toBeUndefined()
     })
+  })
+
+  it('on macOS appends the usual Docker and Homebrew folders to a short PATH, in order, once', async () => {
+    const h = harness({ homeDir: '/Users/ana' })
+    void h.manager.start()
+    await settle(10)
+    expect(h.spawned[0]!.options.env['PATH']).toBe(
+      '/usr/bin:/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/Users/ana/.docker/bin'
+    )
+  })
+
+  it('on macOS keeps the user PATH first and adds no folder twice', async () => {
+    const h = harness({
+      homeDir: '/Users/ana',
+      env: { PATH: '/opt/homebrew/bin:/usr/bin:/usr/local/bin' }
+    })
+    void h.manager.start()
+    await settle(10)
+    expect(h.spawned[0]!.options.env['PATH']).toBe(
+      '/opt/homebrew/bin:/usr/bin:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin:/Users/ana/.docker/bin'
+    )
+  })
+
+  it('on Windows leaves PATH alone', async () => {
+    const h = harness({ platform: 'win32', env: { PATH: 'C:\\Windows;C:\\Windows\\System32' } })
+    void h.manager.start()
+    await settle(10)
+    expect(h.spawned[0]!.options.env['PATH']).toBe('C:\\Windows;C:\\Windows\\System32')
   })
 
   it('allows the app:// origin when packaged and does not detach on Windows', async () => {
