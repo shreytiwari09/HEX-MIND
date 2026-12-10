@@ -1,15 +1,139 @@
-<html><body style="margin:0;font-family:-apple-system;background:#fff">
-<div id=w style="display:grid;grid-template-columns:repeat(4,1fr);">
-</div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>H.E.X Mind — logo variants</title>
+<style>
+  @font-face { font-family: 'Geist'; src: url('../../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'Geist Mono'; src: url('../../../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  :root { --ink: #ededed; --muted: #8f8f8f; --line: #1f1f1f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: var(--ink); font: 14px/1.5 'Geist', system-ui; }
+  header { padding: 40px 48px 8px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 4px; }
+  header p { color: var(--muted); margin: 0; max-width: 70ch; }
+  .variant { border-top: 1px solid var(--line); padding: 32px 48px 40px; display: grid; grid-template-columns: 300px 1fr; gap: 40px; }
+  .meta h2 { font-size: 16px; font-weight: 600; margin: 0 0 2px; letter-spacing: -0.01em; }
+  .meta .arch { font-family: 'Geist Mono'; font-size: 11px; color: var(--muted); text-transform: none; margin-bottom: 12px; }
+  .meta p { margin: 0 0 8px; color: #b5b5b5; }
+  .meta b { color: var(--ink); font-weight: 500; }
+  .boards { display: grid; grid-template-columns: auto auto 1fr; gap: 16px; align-items: stretch; }
+  .board { border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 18px; justify-content: center; }
+  .board.dark { background: #0a0a0a; border: 1px solid var(--line); color: #ededed; }
+  .board.light { background: #fafafa; color: #0a0a0a; }
+  .sizes { display: flex; align-items: flex-end; gap: 14px; }
+  .sizes svg { display: block; }
+  .big svg { width: 120px; height: 120px; display: block; }
+  .icon { width: 140px; height: 140px; }
+  .icon svg { width: 100%; height: 100%; display: block; }
+  .icons { display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; }
+  .icons .small { display: flex; gap: 10px; align-items: flex-end; }
+  .lockup { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 26px; letter-spacing: -0.03em; }
+  .lockup svg { width: 30px; height: 30px; }
+  .lockup .mind { font-weight: 400; opacity: .62; }
+  .lockup.sm { font-size: 14px; gap: 7px; letter-spacing: -0.01em; }
+  .lockup.sm svg { width: 18px; height: 18px; }
+  .wm { font-weight: 650; }
+  .wm .dot { display: inline-block; width: .2em; height: .23em; background: currentColor; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); margin: 0 .04em; vertical-align: baseline; }
+  .mono { font-family: 'Geist Mono'; }
+</style>
+</head>
+<body>
+<header>
+  <h1>H.E.X Mind — five logo directions</h1>
+  <p>Each row: the mark on black and white at 120, 48, 32, 24 and 16 px; the app icon at 140, 64 and 32 px; and the lockup with the name in Geist. All marks are one colour, so they work on black, on white and in light or dark mode.</p>
+</header>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- 01 Node H: two uprights joined by a hexagon node -->
+    <symbol id="v1" viewBox="0 0 100 100">
+      <rect x="16" y="12" width="17" height="76" rx="2.5" fill="currentColor"/>
+      <rect x="67" y="12" width="17" height="76" rx="2.5" fill="currentColor"/>
+      <rect x="30" y="45" width="40" height="10" fill="currentColor"/>
+      <polygon points="50,33 64.7,41.5 64.7,58.5 50,67 35.3,58.5 35.3,41.5" fill="currentColor"/>
+    </symbol>
+    <!-- 02 Code hive: a flat-top hexagon whose sides are < and >, a solid hexagon inside -->
+    <symbol id="v2" viewBox="0 0 100 100">
+      <polyline points="31,15 10,50 31,85" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="69,15 90,50 69,85" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="64,50 57,62.1 43,62.1 36,50 43,37.9 57,37.9" fill="currentColor"/>
+    </symbol>
+    <!-- 03 Cut hexagon: a solid hexagon with two slots, leaving an H -->
+    <symbol id="v3" viewBox="0 0 100 100">
+      <path fill="currentColor" fill-rule="evenodd" d="M50,4 L89.8,27 L89.8,73 L50,96 L10.2,73 L10.2,27 Z M41,0 L59,0 L59,35 L41,35 Z M41,65 L59,65 L59,100 L41,100 Z"/>
+    </symbol>
+    <!-- 04 Wordmark fallback: H with hexagon period -->
+    <symbol id="v4" viewBox="0 0 100 100">
+      <rect x="14" y="14" width="15" height="72" fill="currentColor"/>
+      <rect x="58" y="14" width="15" height="72" fill="currentColor"/>
+      <rect x="27" y="43" width="33" height="13" fill="currentColor"/>
+      <polygon points="85,70 92.8,74.5 92.8,83.5 85,88 77.2,83.5 77.2,74.5" fill="currentColor"/>
+    </symbol>
+    <!-- 05 Mono tile: hx_ in a rounded square (drawn, not typed) -->
+    <symbol id="v5" viewBox="0 0 100 100">
+      <path fill="currentColor" fill-rule="evenodd" d="M22,6 H78 Q94,6 94,22 V78 Q94,94 78,94 H22 Q6,94 6,78 V22 Q6,6 22,6 Z
+        M15,24 V70 H24 V50 Q24,44 30,44 Q36,44 36,50 V70 H45 V48 Q45,35 32,35 Q27,35 24,38 V24 Z
+        M48,36 L58,52 L48,70 H58 L63.5,59.5 L69,70 H79 L69,52 L79,36 H69 L63.5,45 L58,36 Z
+        M81,63 H90 V70 H81 Z"/>
+    </symbol>
+    <!-- macOS-style icon tile (squircle approximation) -->
+    <symbol id="tile" viewBox="0 0 100 100">
+      <rect x="2" y="2" width="96" height="96" rx="22.5" fill="#0a0a0a"/>
+      <rect x="2.5" y="2.5" width="95" height="95" rx="22" fill="none" stroke="#2a2a2a" stroke-width="1"/>
+    </symbol>
+  </defs>
+</svg>
+
+<main id="rows"></main>
+
 <script>
-const names=["a-hive-h","b-honeycomb","c-network","d-prompt"];
-const w=document.getElementById('w');
-for(const n of names){
- const c=document.createElement('div');c.style.cssText="padding:16px;border-right:1px solid #ddd";
- c.innerHTML=`<div style="font:600 14px -apple-system">${n}</div>
- <div style="background:#0f1115;padding:12px;display:flex;gap:14px;align-items:center;margin:8px 0">
- <img src="${n}.svg" width=120><img src="${n}.svg" width=48><img src="${n}.svg" width=32><img src="${n}.svg" width=16></div>
- <div style="background:#f4f4f6;padding:12px;display:flex;gap:14px;align-items:center">
- <img src="${n}.svg" width=120><img src="${n}-mono.svg" width=48><img src="${n}-mono.svg" width=32><img src="${n}-mono.svg" width=16></div>`;
- w.appendChild(c);}
-</script></body></html>
+const variants = [
+  { id: 'v1', name: '01  Node H', arch: 'letterform-as-symbol + lockup',
+    what: 'An <b>H</b> whose crossbar is a hexagon node: specialists on each side, one shared mind in the middle. The current logo\'s idea, cleaned up: no outer hexagon, no gradient, one colour.',
+    signals: 'Continuity with today\'s logo; "the team joined by a shared mind".', rejects: 'Decoration and colour as identity.' },
+  { id: 'v2', name: '02  Code hive', arch: 'abstract symbol + lockup',
+    what: 'A hexagon drawn only by its two sides, which read as <b>&lt; &gt;</b>; a solid hexagon (the mind) sits inside. Code brackets and the hive in one shape.',
+    signals: 'A developer tool, at a glance; "building software".', rejects: 'The literal H; anything that needs the name to make sense.' },
+  { id: 'v3', name: '03  Cut hexagon', arch: 'negative-space letterform + lockup',
+    what: 'A solid hexagon with two slots cut out, so the remaining solid reads as an <b>H</b>. The heaviest silhouette: strongest as an app icon and favicon.',
+    signals: 'Solid, confident, one object; the hexagon owns the brand.', rejects: 'Thin lines that vanish at 16 px.' },
+  { id: 'v4', name: '04  Wordmark', arch: 'wordmark only (H fallback)',
+    what: 'The name itself set in Geist SemiBold, with the periods in <b>H.E.X</b> drawn as small hexagons. The small mark is an H with a hexagon point.',
+    signals: 'Quiet and typographic, like Linear or Vercel; the name does the work.', rejects: 'A pictorial symbol.' },
+  { id: 'v5', name: '05  Mono tile', arch: 'monogram tile',
+    what: 'A rounded tile with <b>hx_</b> cut out, a terminal prompt with a cursor. Built in the spirit of Geist Mono.',
+    signals: 'Terminal-native; "you run this, it builds".', rejects: 'The hexagon and the team idea; quietness.' },
+];
+const use = (id, size, extra = '') => `<svg width="${size}" height="${size}" ${extra}><use href="#${id}"/></svg>`;
+const icon = (id, size) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><use href="#tile"/><g style="color:#ededed"><svg x="24" y="24" width="52" height="52"><use href="#${id}"/></svg></g></svg>`;
+const wordmark = (v) => v.id === 'v4'
+  ? `<span class="wm">H<i class="dot"></i>E<i class="dot"></i>X</span> <span class="mind">Mind</span>`
+  : v.id === 'v5' ? `<span>H.E.X</span> <span class="mind">Mind</span>` : `<span>H.E.X</span> <span class="mind">Mind</span>`;
+const board = (v, tone) => `
+  <div class="board ${tone}">
+    <div class="sizes"><div class="big">${use(v.id, 120)}</div>${[48,32,24,16].map(s => use(v.id, s)).join('')}</div>
+    <div class="lockup">${use(v.id, 30)}${wordmark(v)}</div>
+    <div class="lockup sm">${use(v.id, 18)}${wordmark(v)}</div>
+  </div>`;
+document.getElementById('rows').innerHTML = variants.map(v => `
+  <section class="variant">
+    <div class="meta">
+      <h2>${v.name}</h2>
+      <div class="arch">${v.arch}</div>
+      <p>${v.what}</p>
+      <p><b>Signals:</b> ${v.signals}</p>
+      <p><b>Rejects:</b> ${v.rejects}</p>
+    </div>
+    <div class="boards">
+      ${board(v, 'dark')}
+      ${board(v, 'light')}
+      <div class="board light icons" style="background:#e9e9e9">
+        <div class="icon">${icon(v.id, 140)}</div>
+        <div class="small">${icon(v.id, 64)}${icon(v.id, 32)}</div>
+      </div>
+    </div>
+  </section>`).join('');
+</script>
+</body>
+</html>
