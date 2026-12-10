@@ -1,4 +1,5 @@
-import { EmptyState } from '../../components/Panel'
+import { Bot } from 'lucide-react'
+import { EmptyState } from '../../components/EmptyState'
 import type { AgentEvent } from '../../generated/events'
 import { formatMs } from '../runs/events'
 import { deriveAgents } from './derive'
@@ -8,7 +9,7 @@ import { FrameworkBadge } from './FrameworkBadge'
 export function AgentGrid({ events }: { events: AgentEvent[] }) {
   const agents = deriveAgents(events).sort((a, b) => Number(b.active > 0) - Number(a.active > 0) || b.lastSeq - a.lastSeq)
 
-  if (agents.length === 0) return <EmptyState title="No agents have started" />
+  if (agents.length === 0) return <EmptyState title="No agents have started" icon={Bot} />
 
   return (
     <div className="agent-grid" role="list" aria-label="Agents">

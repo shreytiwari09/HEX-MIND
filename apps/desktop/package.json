@@ -13,6 +13,8 @@
     "package": "node ../../scripts/bundle-backend.mjs && electron-vite build && electron-builder --config electron-builder.yml"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^1.61.0",
     "monaco-editor": "^0.57.0",

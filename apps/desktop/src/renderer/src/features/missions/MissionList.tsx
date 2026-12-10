@@ -1,7 +1,7 @@
-import { Plus } from 'lucide-react'
+import { Plus, Rocket } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { EmptyState } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient } from '../../lib/api'
 import { isOpenPlanning, PLANNING_LABEL, PLANNING_TONE, planningState } from './planning'
 import { statusLabel, statusTone } from './progress'
@@ -18,11 +18,13 @@ interface Props {
   selectedPlanningId?: string | null
   onSelectPlanning?: (scopingId: string) => void
   onNew: () => void
+  /** Offered when no workspace is open. */
+  onOpenFolder?: () => void
 }
 
 const PLANNING_POLL_MS = 4000
 
-export function MissionList({ api, projectId, selectedId, refreshKey, onSelect, selectedPlanningId, onSelectPlanning, onNew }: Props) {
+export function MissionList({ api, projectId, selectedId, refreshKey, onSelect, selectedPlanningId, onSelectPlanning, onNew, onOpenFolder }: Props) {
   const [missions, setMissions] = useState<Mission[] | null>(null)
   const [planning, setPlanning] = useState<ScopingSession[]>([])
   const [reload, setReload] = useState(0)
@@ -75,7 +77,16 @@ export function MissionList({ api, projectId, selectedId, refreshKey, onSelect, 
     }
   }, [api, projectId, refreshKey])
 
-  if (!projectId) return <EmptyState title="Open a workspace to start a mission" />
+  if (!projectId) {
+    return (
+      <EmptyState
+        compact
+        title="Open a workspace to start a mission"
+        icon={Rocket}
+        action={onOpenFolder ? { label: 'Open folder', onClick: onOpenFolder } : undefined}
+      />
+    )
+  }
   return (
     <div className="mission-list">
       <button type="button" className="button button--small mission-list__new" onClick={onNew}>
@@ -113,7 +124,7 @@ export function MissionList({ api, projectId, selectedId, refreshKey, onSelect, 
           {missions && missions.length > 0 && <h3 className="mission-list__group">Missions</h3>}
         </>
       )}
-      {missions && missions.length === 0 && planning.length === 0 && <EmptyState title="No missions yet" />}
+      {missions && missions.length === 0 && planning.length === 0 && <EmptyState compact title="No missions yet" icon={Rocket} />}
       <ul className="mission-list__items" aria-label="Missions">
         {(missions ?? []).map((mission) => (
           <li key={mission.id}>

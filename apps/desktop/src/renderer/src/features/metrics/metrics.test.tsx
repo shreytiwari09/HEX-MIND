@@ -173,6 +173,8 @@ describe('MetricsView', () => {
     expect(screen.getAllByText('not measured').length).toBeGreaterThan(2)
     expect(screen.getAllByText('No model calls yet.')).toHaveLength(2)
     expect(screen.getByText('n/a')).toBeInTheDocument()
+    expect(screen.getByText('failure rate not measured')).toBeInTheDocument()
+    expect(screen.queryByText(/not measured failed/)).toBeNull()
   })
 
   it('shows an error when the metrics cannot be loaded', async () => {

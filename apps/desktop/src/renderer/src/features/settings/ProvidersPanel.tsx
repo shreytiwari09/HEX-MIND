@@ -1,7 +1,7 @@
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
-import { EmptyState, PanelHeader } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient, LlmTestResult, ProvidersInfo } from '../../lib/api'
 import { PROVIDER_LABELS } from '../workspace/Welcome'
 
@@ -48,30 +48,30 @@ export function ProvidersPanel({ api, onOpenModels }: Props) {
   }
 
   return (
-    <>
-      <PanelHeader
-        title="Fallback models"
-        actions={
-          <button type="button" className="icon-button" aria-label="Refresh providers" title="Refresh" onClick={() => void load()}>
-            <RefreshCw size={14} />
-          </button>
-        }
-      />
+    <section className="persona-editor" aria-label="Fallback models">
+      <h2 className="mission__title">Fallback models</h2>
       {error ? (
-        <EmptyState title="Could not load providers">{error}</EmptyState>
+        <EmptyState compact title="Could not load providers" icon={TriangleAlert} action={{ label: 'Try again', onClick: () => void load() }}>
+          {error}
+        </EmptyState>
       ) : !info ? (
-        <EmptyState title="Loading…" />
+        <EmptyState compact title="Loading…" />
       ) : (
         <div className="providers">
-          <p className="providers__hint">
+          <p className="mission__muted">
             Used only by team members with no model chosen. Your connections (NVIDIA, Token Harbor,
             OpenRouter and any other key) and each member&apos;s models are in <strong>Models &amp; Keys</strong>.
           </p>
-          {onOpenModels && (
-            <button type="button" className="button button--small" onClick={onOpenModels}>
-              Open Models &amp; Keys
+          <div className="providers__actions">
+            {onOpenModels && (
+              <button type="button" className="button button--small" onClick={onOpenModels}>
+                Open Models &amp; Keys
+              </button>
+            )}
+            <button type="button" className="icon-button" aria-label="Refresh providers" title="Refresh" onClick={() => void load()}>
+              <RefreshCw size={14} />
             </button>
-          )}
+          </div>
           <p className="providers__order">
             Order: {info.order.map((n) => PROVIDER_LABELS[n] ?? n).join(' → ')}
           </p>
@@ -130,6 +130,6 @@ export function ProvidersPanel({ api, onOpenModels }: Props) {
           </p>
         </div>
       )}
-    </>
+    </section>
   )
 }

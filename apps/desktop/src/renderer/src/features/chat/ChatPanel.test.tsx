@@ -111,6 +111,20 @@ describe('ChatPanel', () => {
     expect(screen.getByText('Open a workspace first.')).toBeInTheDocument()
   })
 
+  it('only says a workspace is needed, with no Open folder button (Welcome has it)', () => {
+    render(
+      <ChatPanel
+        chat={fakeChat()}
+        enabled={false}
+        disabledReason="Open a workspace to start a conversation with the agents."
+        onOpenRun={() => {}}
+        onOpenFile={() => {}}
+      />
+    )
+    expect(screen.getByText('Chat is unavailable')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open folder' })).toBeNull()
+  })
+
   it('shows the pending message and progress while waiting', () => {
     const chat = fakeChat({ pending: { content: 'Explain x', mode: 'ask', startedAt: Date.now() } })
     render(<ChatPanel chat={chat} enabled disabledReason="" onOpenRun={() => {}} onOpenFile={() => {}} />)

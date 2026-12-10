@@ -1,4 +1,5 @@
-import { EmptyState } from '../../components/Panel'
+import { ListChecks } from 'lucide-react'
+import { EmptyState } from '../../components/EmptyState'
 import type { AgentEvent } from '../../generated/events'
 import { schemaChecks } from './derive'
 
@@ -12,7 +13,7 @@ const STATUS_HELP = {
 export function SchemaChecks({ events }: { events: AgentEvent[] }) {
   const checks = schemaChecks(events)
   if (checks.length === 0) {
-    return <EmptyState title="No structured outputs yet">The Planner and Reviewer outputs are validated here.</EmptyState>
+    return <EmptyState title="No structured outputs yet" icon={ListChecks}>The Planner and Reviewer outputs are validated here.</EmptyState>
   }
 
   const totals = { valid: 0, repaired: 0, fallback: 0 }

@@ -1,9 +1,10 @@
 import Editor, { type OnMount } from '@monaco-editor/react'
-import { AlertTriangle, X } from 'lucide-react'
+import { AlertTriangle, FileX, X } from 'lucide-react'
 import { useRef } from 'react'
 
-import { EmptyState } from '../../components/Panel'
-import { HEX_THEME, modelPath, monaco } from './monaco'
+import { EmptyState } from '../../components/EmptyState'
+import { useTheme } from '../settings/useTheme'
+import { EDITOR_FONT_FAMILY, EDITOR_FONT_SIZE, modelPath, monaco, monacoThemeFor } from './monaco'
 import { isDirty } from './tabs'
 import type { EditorTabs } from './useEditorTabs'
 
@@ -14,6 +15,7 @@ interface Props {
 
 export function EditorArea({ projectId, editor }: Props) {
   const { state } = editor
+  const { resolved: theme } = useTheme()
   const tab = state.tabs.find((t) => t.path === state.active) ?? null
 
   // Monaco commands are registered once; read the latest values through refs.
@@ -98,7 +100,7 @@ export function EditorArea({ projectId, editor }: Props) {
 
           <div className="editor-body">
             {tab.content === null ? (
-              <EmptyState title={tab.binary ? 'Binary file' : 'File too large to edit'}>
+              <EmptyState icon={FileX} title={tab.binary ? 'Binary file' : 'File too large to edit'}>
                 {tab.binary
                   ? 'This file is not UTF-8 text and cannot be edited here.'
                   : 'Large files are not opened in the editor.'}
@@ -107,12 +109,12 @@ export function EditorArea({ projectId, editor }: Props) {
               <Editor
                 path={modelPath(projectId, tab.path)}
                 value={tab.content}
-                theme={HEX_THEME}
+                theme={monacoThemeFor(theme)}
                 onMount={handleMount}
                 onChange={(value) => editor.edit(tab.path, value ?? '')}
                 options={{
-                  fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
-                  fontSize: 13,
+                  fontFamily: EDITOR_FONT_FAMILY,
+                  fontSize: EDITOR_FONT_SIZE,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,
                   automaticLayout: true,

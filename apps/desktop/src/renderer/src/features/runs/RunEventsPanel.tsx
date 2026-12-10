@@ -1,4 +1,5 @@
-import { EmptyState } from '../../components/Panel'
+import { History } from 'lucide-react'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient } from '../../lib/api'
 import { describeEvent, isStub } from './events'
 import { useRunEvents } from './useRunEvents'
@@ -13,7 +14,7 @@ export function RunEventsPanel({ api, runId, onReview }: Props) {
   const { run, events, error } = useRunEvents(api, runId)
 
   if (!runId) {
-    return <EmptyState title="No run selected">Start an Edit request in the chat to see its events here.</EmptyState>
+    return <EmptyState compact title="No run selected" icon={History}>Start an Edit request in the chat to see its events here.</EmptyState>
   }
 
   return (

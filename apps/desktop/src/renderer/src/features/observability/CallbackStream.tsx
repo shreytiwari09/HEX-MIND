@@ -1,6 +1,7 @@
+import { Activity } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { EmptyState } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { AgentEvent } from '../../generated/events'
 import { formatMs } from '../runs/events'
 import { callbackEvents, callbackHook, type CallbackEvent, type Framework } from './derive'
@@ -33,7 +34,7 @@ export function CallbackStream({ events }: { events: AgentEvent[] }) {
     .reverse()
 
   if (all.length === 0) {
-    return <EmptyState title="No callbacks yet">Callbacks appear as soon as an agent starts.</EmptyState>
+    return <EmptyState title="No callbacks yet" icon={Activity}>Callbacks appear as soon as an agent starts.</EmptyState>
   }
 
   return (

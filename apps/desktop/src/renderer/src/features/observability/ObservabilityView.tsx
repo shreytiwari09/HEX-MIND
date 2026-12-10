@@ -1,6 +1,7 @@
+import { Activity, FolderOpen, History, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { EmptyState } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient, Run } from '../../lib/api'
 import { useRunEvents } from '../runs/useRunEvents'
 import { useRunTasks } from '../runs/useRunTasks'
@@ -32,7 +33,7 @@ export function ObservabilityView({ api, runId }: Props) {
 
   if (!runId) {
     return (
-      <EmptyState title="No run selected">Pick a run in the sidebar, or start an Edit request in the chat.</EmptyState>
+      <EmptyState title="No run selected" icon={Activity}>Pick a run in the sidebar, or start an Edit request in the chat.</EmptyState>
     )
   }
 
@@ -144,9 +145,9 @@ export function RunList({
     }
   }, [api, projectId])
 
-  if (!projectId) return <EmptyState title="No workspace open" />
-  if (error) return <EmptyState title="Could not load runs">{error}</EmptyState>
-  if (runs.length === 0) return <EmptyState title="No runs yet">Edit requests in the chat start runs.</EmptyState>
+  if (!projectId) return <EmptyState compact title="No workspace open" icon={FolderOpen} />
+  if (error) return <EmptyState compact title="Could not load runs" icon={TriangleAlert}>{error}</EmptyState>
+  if (runs.length === 0) return <EmptyState compact title="No runs yet" icon={History}>Edit requests in the chat start runs.</EmptyState>
 
   return (
     <ul className="run-list" aria-label="Runs">

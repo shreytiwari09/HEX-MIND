@@ -81,8 +81,13 @@ function createWindow(backend: BackendManager): void {
     minHeight: 600,
     show: false,
     title: 'H.E.X Mind',
-    backgroundColor: '#0f1115',
+    backgroundColor: '#000000',
     autoHideMenuBar: true,
+    // macOS: the top bar of the app is the title bar; the traffic lights sit inside it (centred in
+    // its 40px). Windows and Linux keep the native frame.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 13 } }
+      : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

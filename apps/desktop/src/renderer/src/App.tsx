@@ -3,12 +3,14 @@ import {
   BarChart3,
   Bot,
   BookOpen,
+  CircleCheck,
   Files,
   FlaskConical,
   FolderOpen,
   History,
   KeyRound,
   PanelBottom,
+  PanelLeft,
   PanelRight,
   Plug,
   RefreshCw,
@@ -16,21 +18,26 @@ import {
   Settings,
   type LucideIcon
 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 
 import { BackendStatusPill } from './components/BackendStatusPill'
 import { BrandMark } from './components/BrandMark'
+import { ThemeToggle } from './components/ThemeToggle'
 import { StatusBar } from './components/StatusBar'
 import { useToast } from './components/Toasts'
 import { CommandPalette } from './features/palette/CommandPalette'
-import { matches, type Command } from './features/palette/commands'
-import { EmptyState, PanelHeader } from './components/Panel'
+import { isMac, matches, shortcutLabel, type Command } from './features/palette/commands'
+import { EmptyState } from './components/EmptyState'
+import { PanelHeader } from './components/Panel'
 import { ChatPanel } from './features/chat/ChatPanel'
 import { useChat } from './features/chat/useChat'
 import { EditorArea } from './features/editor/EditorArea'
 import { disposeModel } from './features/editor/monaco'
 import { useEditorTabs } from './features/editor/useEditorTabs'
 import { FileTree } from './features/explorer/FileTree'
+import { ResizeHandle } from './features/layout/ResizeHandle'
+import { topbarClassName } from './features/layout/topbar'
+import { usePanelSizes } from './features/layout/usePanelSizes'
 import { ObservabilityView, RunList } from './features/observability/ObservabilityView'
 import { ModelsScreen, type ModelsTab } from './features/models/ModelsScreen'
 import { MissionControl } from './features/missions/MissionControl'
@@ -42,7 +49,6 @@ import { PersonaList } from './features/agents/PersonaList'
 import { useTeam } from './features/agents/useTeam'
 import { ExperimentsView } from './features/experiments/ExperimentsView'
 import { MetricsScope, MetricsView } from './features/metrics/MetricsView'
-import { NotificationsPanel } from './features/notifications/NotificationsPanel'
 import { notificationsEnabled, useMissionNotifications } from './features/notifications/useMissionNotifications'
 import { NewPlugin } from './features/plugins/NewPlugin'
 import { AddFromGithub } from './features/skills/AddFromGithub'
@@ -51,10 +57,8 @@ import { SkillPanel } from './features/skills/SkillPanel'
 import { PluginList } from './features/plugins/PluginList'
 import { PluginPanel } from './features/plugins/PluginPanel'
 import { usePlugins } from './features/plugins/usePlugins'
-import { MemoryPanel } from './features/settings/MemoryPanel'
-import { PrivacyPanel } from './features/settings/PrivacyPanel'
-import { SearchKeyPanel } from './features/settings/SearchKeyPanel'
-import { ProvidersPanel } from './features/settings/ProvidersPanel'
+import { SettingsNav, SettingsScreen, type SettingsSection } from './features/settings/SettingsScreen'
+import { setThemePreference } from './features/settings/useTheme'
 import { DiffView } from './features/runs/DiffView'
 import { RunEventsPanel } from './features/runs/RunEventsPanel'
 import { TasksPanel } from './features/runs/TasksPanel'
@@ -62,7 +66,7 @@ import { Welcome } from './features/workspace/Welcome'
 import { useSystemReadiness } from './features/workspace/useSystemReadiness'
 import { useWorkspace } from './features/workspace/useWorkspace'
 import { useBackendHealth } from './hooks/useBackendHealth'
-import type { ApiClient } from './lib/api'
+import type { ApiClient, ChatMode } from './lib/api'
 import { useBackend } from './lib/backend'
 
 type View = 'explorer' | 'missions' | 'models' | 'observability' | 'agents' | 'skills' | 'plugins' | 'metrics' | 'experiments' | 'runs' | 'settings'
@@ -81,12 +85,13 @@ const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'settings', label: 'Settings', icon: Settings }
 ]
 
+/** The views above the flexible space of the activity bar; Settings is pinned to its bottom. */
+const MAIN_VIEWS = VIEWS.filter((v) => v.id !== 'settings')
+const SETTINGS_VIEW = VIEWS.find((v) => v.id === 'settings')!
+const SettingsIcon = SETTINGS_VIEW.icon
+
 const BOTTOM_TABS = ['Problems', 'Tasks', 'Agent Events', 'Logs'] as const
 type BottomTab = (typeof BOTTOM_TABS)[number]
-
-const SIDEBAR_EMPTY: Record<Exclude<View, 'explorer' | 'missions' | 'models' | 'observability' | 'agents' | 'skills' | 'plugins' | 'metrics' | 'experiments' | 'runs'>, string> = {
-  settings: ''
-}
 
 /** The Welcome screen with the Docker, sandbox image and Git checks, which only run while it shows. */
 function WelcomeScreen({ api, ...props }: ComponentProps<typeof Welcome> & { api: ApiClient }) {
@@ -104,7 +109,21 @@ export function App() {
 
   const [view, setView] = useState<View>('explorer')
   const [rightOpen, setRightOpen] = useState(true)
-  const [bottomOpen, setBottomOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  // The bottom panel is closed by default, also once a workspace is open. It opens by itself when
+  // a run or a mission starts (and has something to show); once the user toggles it, their choice
+  // wins over that.
+  const [bottomChoice, setBottomChoice] = useState<boolean | null>(null)
+  const [bottomAuto, setBottomAuto] = useState(false)
+  const bottomOpen = bottomChoice ?? bottomAuto
+  const bottomOpenRef = useRef(false)
+  bottomOpenRef.current = bottomOpen
+  const setBottomOpen = useCallback(
+    (next: boolean | ((open: boolean) => boolean)) =>
+      setBottomChoice(typeof next === 'function' ? next(bottomOpenRef.current) : next),
+    []
+  )
+  const layout = usePanelSizes(rightOpen)
   const [bottomTab, setBottomTab] = useState<BottomTab>('Problems')
   const [treeRefresh, setTreeRefresh] = useState(0)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
@@ -135,6 +154,7 @@ export function App() {
   const [creatingPersona, setCreatingPersona] = useState(false)
   const [missionsRefresh, setMissionsRefresh] = useState(0)
   const [modelsTab, setModelsTab] = useState<ModelsTab>('connections')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('appearance')
 
   const toast = useToast()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -181,10 +201,23 @@ export function App() {
     setPlanningId(null)
     setCreatingMission(true)
   }
+  // A run or a mission has started: show its events, unless the user already chose to keep the
+  // bottom panel closed.
+  const showRunEvents = (runId: string) => {
+    setSelectedRunId(runId)
+    setBottomTab('Agent Events')
+    setBottomAuto(true)
+  }
+  const sendChat = async (content: string, mode: ChatMode) => {
+    const exchange = await chat.send(content, mode)
+    if (exchange?.run_id) showRunEvents(exchange.run_id)
+    return exchange
+  }
+  const chatWithRuns = { ...chat, send: sendChat }
   const askChat = (content: string, notice: string) => {
     setRightOpen(true)
     toast(notice, 'info')
-    void chat.send(content, 'auto')
+    void sendChat(content, 'auto')
   }
 
   const commands = useMemo<Command[]>(() => {
@@ -202,9 +235,13 @@ export function App() {
       { id: 'stop-app', title: 'Stop the app', group: 'Project', disabled: !project || !appUrl, run: () => askChat('stop the app', 'Stopping the app…') },
       { id: 'terminal', title: 'Open terminal in the sandbox', group: 'Project', keywords: 'shell console', disabled: !project, run: () => askChat('open terminal', 'Opening a terminal in the project sandbox…') },
       { id: 'new-chat', title: 'New conversation', group: 'Chat', disabled: !project, run: () => { setRightOpen(true); chat.startNew() } },
+      { id: 'toggle-sidebar', title: 'Toggle sidebar', group: 'Layout', shortcut: 'Mod+B', run: () => setSidebarOpen((o) => !o) },
       { id: 'toggle-chat', title: 'Toggle chat panel', group: 'Layout', shortcut: 'Mod+L', run: () => setRightOpen((o) => !o) },
       { id: 'toggle-bottom', title: 'Toggle bottom panel', group: 'Layout', shortcut: 'Mod+J', run: () => setBottomOpen((o) => !o) },
       { id: 'settings', title: 'Open settings', group: 'Layout', shortcut: 'Mod+,', run: () => setView('settings') },
+      { id: 'theme-dark', title: 'Theme: Dark', group: 'Theme', keywords: 'appearance colour color black', run: () => setThemePreference('dark') },
+      { id: 'theme-light', title: 'Theme: Light', group: 'Theme', keywords: 'appearance colour color white', run: () => setThemePreference('light') },
+      { id: 'theme-system', title: 'Theme: Match system', group: 'Theme', keywords: 'appearance colour color auto operating system', run: () => setThemePreference('system') },
       ...workspace.recent
         .filter((p) => p.id !== project?.id)
         .map((p) => ({ id: `recent-${p.id}`, title: `Open recent: ${p.name}`, group: 'Recent projects', keywords: p.workspace_path, disabled: !connected, run: () => void workspace.open(p.workspace_path) }))
@@ -212,7 +249,7 @@ export function App() {
     if (project && !project.git_enabled) {
       list.push({ id: 'init-git', title: 'Initialize Git for this project', group: 'Project', run: () => void workspace.initGit() })
     }
-    const order = ['Project', 'Chat', 'Recent projects', 'Views', 'Layout']
+    const order = ['Project', 'Chat', 'Recent projects', 'Views', 'Layout', 'Theme']
     return list.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, project, appUrl, workspace.recent, chat])
@@ -248,11 +285,13 @@ export function App() {
         ? 'Open a workspace to start a conversation with the agents.'
         : ''
 
+  const openFolderAction = { label: 'Open folder', onClick: () => void workspace.pickAndOpen(), disabled: !connected }
+
   const viewLabel = VIEWS.find((v) => v.id === view)?.label ?? ''
 
   return (
-    <div className="app" data-right={rightOpen} data-bottom={bottomOpen}>
-      <header className="topbar">
+    <div className="app" data-sidebar={sidebarOpen} data-right={rightOpen} data-bottom={bottomOpen} style={layout.style}>
+      <header className={topbarClassName(isMac)}>
         <div className="topbar__brand">
           <BrandMark />
           <span className="brand-name">H.E.X Mind</span>
@@ -280,7 +319,19 @@ export function App() {
           )}
         </div>
         <div className="topbar__actions">
-          <BackendStatusPill status={status} onRetry={retry} />
+          {/* Only when something is wrong; the healthy state is in the status bar. */}
+          {!connected && <BackendStatusPill status={status} onRetry={retry} />}
+          <ThemeToggle />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Toggle sidebar"
+            aria-pressed={sidebarOpen}
+            title={`Toggle sidebar (${shortcutLabel('Mod+B')})`}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <PanelLeft size={16} />
+          </button>
           <button
             type="button"
             className="icon-button"
@@ -305,7 +356,7 @@ export function App() {
       </header>
 
       <nav className="activitybar" aria-label="Views">
-        {VIEWS.map(({ id, label, icon: Icon }) => (
+        {MAIN_VIEWS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
@@ -318,9 +369,20 @@ export function App() {
             <Icon size={20} />
           </button>
         ))}
+        <span className="activitybar__spacer" aria-hidden="true" />
+        <button
+          type="button"
+          className="activitybar__item"
+          aria-label={SETTINGS_VIEW.label}
+          aria-current={view === 'settings' ? 'page' : undefined}
+          title={SETTINGS_VIEW.label}
+          onClick={() => setView('settings')}
+        >
+          <SettingsIcon size={20} />
+        </button>
       </nav>
 
-      <aside className="sidebar" aria-label={viewLabel}>
+      <aside className="sidebar" aria-label={viewLabel} hidden={!sidebarOpen}>
         {view === 'explorer' ? (
           <>
             <PanelHeader
@@ -360,14 +422,14 @@ export function App() {
                 refreshKey={treeRefresh}
               />
             ) : (
-              <EmptyState title="No workspace open" />
+              <EmptyState compact title="No workspace open" icon={FolderOpen} />
             )}
           </>
         ) : (
           <>
             <PanelHeader title={viewLabel} />
             {view === 'settings' ? (
-              <ProvidersPanel api={api} onOpenModels={() => setView('models')} />
+              <SettingsNav hasProject={Boolean(project)} current={settingsSection} onSelect={setSettingsSection} />
             ) : view === 'models' ? (
               <nav className="mission-list" aria-label="Models and keys sections">
                 {(['connections', 'team'] as const).map((tab) => (
@@ -403,6 +465,7 @@ export function App() {
                   setPlanningId(null)
                   setCreatingMission(true)
                 }}
+                onOpenFolder={openFolderAction.disabled ? undefined : openFolderAction.onClick}
               />
             ) : view === 'agents' ? (
               <PersonaList
@@ -427,7 +490,7 @@ export function App() {
             ) : view === 'metrics' ? (
               <MetricsScope api={api} projectId={project?.id ?? null} selected={metricsMission} onSelect={setMetricsMission} />
             ) : view === 'experiments' ? (
-              <EmptyState title="Runs of the mission benchmark under different conditions" />
+              <EmptyState compact title="Runs of the mission benchmark under different conditions" icon={FlaskConical} />
             ) : view === 'plugins' ? (
               <PluginList
                 data={pluginsData}
@@ -445,12 +508,23 @@ export function App() {
                 selectedRunId={selectedRunId}
                 onSelect={view === 'runs' ? openRun : setSelectedRunId}
               />
-            ) : (
-              <EmptyState title={SIDEBAR_EMPTY[view]} />
-            )}
+            ) : null}
           </>
         )}
       </aside>
+      {sidebarOpen && (
+        <ResizeHandle
+          area="sidebar"
+          orientation="vertical"
+          direction={1}
+          label="Resize sidebar"
+          value={layout.sizes.sidebar}
+          min={layout.limits('sidebar').min}
+          max={layout.limits('sidebar').max}
+          onChange={(value) => layout.setSize('sidebar', value)}
+          onReset={() => layout.reset('sidebar')}
+        />
+      )}
 
       <main className="editor">
         {diffRunId ? (
@@ -473,6 +547,7 @@ export function App() {
                 setPlanningId(null)
                 setSelectedMissionId(mission.id)
                 setMissionsRefresh((n) => n + 1)
+                showRunEvents(mission.run_id)
               }}
             />
           ) : selectedMissionId ? (
@@ -484,7 +559,15 @@ export function App() {
               onChanged={() => setMissionsRefresh((n) => n + 1)}
             />
           ) : (
-            <EmptyState title={project ? 'Pick a mission, or start a new one' : 'Open a workspace to start a mission'} />
+            <EmptyState
+              title={project ? 'Pick a mission, or start a new one' : 'Open a workspace to start a mission'}
+              icon={Rocket}
+              action={
+                project
+                  ? { label: 'New mission', onClick: startMission, primary: true }
+                  : openFolderAction
+              }
+            />
           )
         ) : view === 'agents' ? (
           creatingPersona ? (
@@ -505,15 +588,20 @@ export function App() {
               onRemoved={() => setSelectedPersonaId(null)}
             />
           ) : (
-            <EmptyState title="Pick a team member to edit, or add a new one" />
+            <EmptyState
+              title="Pick a team member to edit, or add a new one"
+              icon={Bot}
+              action={{ label: 'New persona', onClick: () => setCreatingPersona(true), primary: true }}
+            />
           )
-        ) : view === 'settings' && project ? (
-          <div className="settings">
-            <PrivacyPanel key={project.id} api={api} projectId={project.id} projectName={project.name} />
-            <MemoryPanel key={`memory-${project.id}`} api={api} projectId={project.id} projectName={project.name} />
-            <SearchKeyPanel api={api} />
-            <NotificationsPanel onChange={setNotify} />
-          </div>
+        ) : view === 'settings' ? (
+          <SettingsScreen
+            api={api}
+            section={settingsSection}
+            project={project}
+            onOpenModels={() => setView('models')}
+            onNotificationsChange={setNotify}
+          />
         ) : view === 'skills' ? (
           addingSkill ? (
             <AddFromGithub
@@ -528,13 +616,13 @@ export function App() {
           ) : selectedSkill ? (
             <SkillPanel key={selectedSkill} api={api} team={team} name={selectedSkill} onRemoved={() => setSelectedSkill(null)} />
           ) : (
-            <EmptyState title="Pick a skill, or add one from GitHub" />
+            <EmptyState title="Pick a skill, or add one from GitHub" icon={BookOpen} />
           )
         ) : view === 'metrics' ? (
           project ? (
             <MetricsView key={`${project.id}:${metricsMission}`} api={api} projectId={project.id} missionId={metricsMission} />
           ) : (
-            <EmptyState title="Open a workspace to see its metrics" />
+            <EmptyState title="Open a workspace to see its metrics" icon={BarChart3} action={openFolderAction} />
           )
         ) : view === 'experiments' ? (
           <ExperimentsView api={api} />
@@ -558,7 +646,7 @@ export function App() {
               onRemoved={() => setSelectedPluginId(null)}
             />
           ) : (
-            <EmptyState title="Pick a plugin, or add one" />
+            <EmptyState title="Pick a plugin, or add one" icon={Plug} />
           )
         ) : view === 'observability' ? (
           <ObservabilityView api={api} runId={selectedRunId} />
@@ -577,43 +665,69 @@ export function App() {
       </main>
 
       {rightOpen && (
-        <aside className="rightpanel" aria-label="Agent chat">
-          <ChatPanel
-            chat={chat}
-            enabled={chatDisabledReason === ''}
-            disabledReason={chatDisabledReason}
-            onOpenRun={openRun}
-            onOpenFile={(path) => void editor.openFile(path)}
+        <>
+          <aside className="rightpanel" aria-label="Agent chat">
+            <ChatPanel
+              chat={chatWithRuns}
+              enabled={chatDisabledReason === ''}
+              disabledReason={chatDisabledReason}
+              onOpenRun={openRun}
+              onOpenFile={(path) => void editor.openFile(path)}
+            />
+          </aside>
+          <ResizeHandle
+            area="right"
+            orientation="vertical"
+            direction={-1}
+            label="Resize chat panel"
+            value={layout.sizes.right}
+            min={layout.limits('right').min}
+            max={layout.limits('right').max}
+            onChange={(value) => layout.setSize('right', value)}
+            onReset={() => layout.reset('right')}
           />
-        </aside>
+        </>
       )}
 
       {bottomOpen && (
-        <section className="bottompanel" aria-label="Panels">
-          <div className="tabs" role="tablist">
-            {BOTTOM_TABS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                className="tabs__tab"
-                aria-selected={bottomTab === tab}
-                onClick={() => setBottomTab(tab)}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-          <div className="bottompanel__body" role="tabpanel" aria-label={bottomTab}>
-            {bottomTab === 'Agent Events' ? (
-              <RunEventsPanel api={api} runId={selectedRunId} onReview={setDiffRunId} />
-            ) : bottomTab === 'Tasks' ? (
-              <TasksPanel api={api} runId={selectedRunId} />
-            ) : (
-              <EmptyState title={`No ${bottomTab.toLowerCase()} to show`} />
-            )}
-          </div>
-        </section>
+        <>
+          <ResizeHandle
+            area="bottom"
+            orientation="horizontal"
+            direction={-1}
+            label="Resize bottom panel"
+            value={layout.sizes.bottom}
+            min={layout.limits('bottom').min}
+            max={layout.limits('bottom').max}
+            onChange={(value) => layout.setSize('bottom', value)}
+            onReset={() => layout.reset('bottom')}
+          />
+          <section className="bottompanel" aria-label="Panels">
+            <div className="tabs" role="tablist">
+              {BOTTOM_TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  className="tabs__tab"
+                  aria-selected={bottomTab === tab}
+                  onClick={() => setBottomTab(tab)}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <div className="bottompanel__body" role="tabpanel" aria-label={bottomTab}>
+              {bottomTab === 'Agent Events' ? (
+                <RunEventsPanel api={api} runId={selectedRunId} onReview={setDiffRunId} />
+              ) : bottomTab === 'Tasks' ? (
+                <TasksPanel api={api} runId={selectedRunId} />
+              ) : (
+                <EmptyState compact title={`No ${bottomTab.toLowerCase()} to show`} icon={CircleCheck} />
+              )}
+            </div>
+          </section>
+        </>
       )}
 
       <StatusBar status={status} project={project} appUrl={appUrl} onOpenPalette={() => setPaletteOpen(true)} />

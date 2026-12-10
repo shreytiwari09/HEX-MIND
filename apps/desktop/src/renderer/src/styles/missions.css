@@ -18,16 +18,20 @@
 .mission-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 2px;
   padding: var(--space-2);
   min-height: 0;
   overflow-y: auto;
 }
 
-.mission-list__new {
+/* The button on top of a list ("New mission", "Add from GitHub") is as wide as its label. */
+.mission-list > .button {
   align-self: flex-start;
+  margin-bottom: var(--space-2);
 }
 
+/* Group headings inside a list ("Built in", "Yours", "Missions"). */
+.mission-list > .mission__section-title,
 .mission-list__items {
   display: flex;
   flex-direction: column;
@@ -40,11 +44,13 @@
 .mission-list__item {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   align-items: flex-start;
-  gap: var(--space-1);
+  gap: 2px;
   width: 100%;
-  padding: var(--space-2);
-  border: 1px solid transparent;
+  min-height: 26px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-md);
   background: none;
   color: var(--text);
@@ -52,13 +58,16 @@
   cursor: pointer;
 }
 
+.mission-list__item strong {
+  font-weight: 500;
+}
+
 .mission-list__item:hover {
   background: var(--surface-2);
 }
 
 .mission-list__item[aria-current='true'] {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 
 .mission-list__title {
@@ -100,6 +109,7 @@
   margin: 0;
   font-size: var(--text-lg);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .mission__connection {
@@ -136,7 +146,7 @@
 
 .mission__bar-fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--text);
   transition: width var(--duration-fast) ease-out;
 }
 
@@ -173,7 +183,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--danger);
   border-radius: var(--radius-md);
-  background: rgb(229 83 75 / 10%);
+  background: var(--danger-soft);
   color: var(--text);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
@@ -207,17 +217,16 @@
 .mission__card {
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
 .mission__section-title {
   margin: 0 0 var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--text);
+  font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0;
 }
 
 .mission__feature-title {
@@ -361,7 +370,7 @@
   gap: var(--space-3);
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -487,10 +496,6 @@
 .new-mission__field input,
 .needs-you__field input {
   padding: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  color: var(--text);
 }
 
 .new-mission__plan {
@@ -519,7 +524,7 @@
 .validation__report {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -545,7 +550,6 @@
   margin-right: var(--space-2);
   color: var(--text-faint);
   font-size: var(--text-xs);
-  text-transform: uppercase;
 }
 
 .needs-you__findings {
@@ -568,7 +572,7 @@
 .scoping__message {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -601,7 +605,7 @@
 .plan-review {
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .plan-review h3,
@@ -613,12 +617,6 @@
 .plan-review ol {
   margin: var(--space-1) 0;
   padding-left: var(--space-4);
-}
-
-.new-mission__field textarea:focus-visible,
-.new-mission__field input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 /* ---------- Agents: the team editor ---------- */
@@ -640,7 +638,7 @@
   margin: 0;
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .persona-editor__skill {
@@ -670,7 +668,7 @@
 .plugin__label {
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   font-size: var(--text-sm);
 }
@@ -709,7 +707,7 @@
   padding: var(--space-3);
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -751,8 +749,7 @@
 }
 
 .provenance__file:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .provenance__changes {
@@ -773,10 +770,28 @@
   overflow-y: auto;
 }
 
+/* Six cards: one row of six on a wide canvas, 3 x 2 at the default layout, 2 x 3 only when
+   narrow; never a ragged last row. */
+.metrics {
+  container-type: inline-size;
+}
+
 .metrics__cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
+}
+
+@container (min-width: 1040px) {
+  .metrics__cards {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 520px) {
+  .metrics__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .metrics__card {
@@ -785,7 +800,7 @@
   gap: var(--space-1);
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -795,7 +810,16 @@
 }
 
 .metrics__card-value {
+  font-family: var(--font-mono);
   font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* "not measured", "n/a": words, not figures. */
+.metrics__card-value--text {
+  font-family: var(--font-ui);
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .metrics__block {
@@ -818,6 +842,13 @@
 
 .metrics__facts dd {
   margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics__facts dd .mission__muted,
+.metrics__card .mission__muted {
+  font-family: var(--font-ui);
 }
 
 .bars {
@@ -846,14 +877,14 @@
 .bars__track {
   height: 10px;
   border-radius: var(--radius-sm);
-  background: var(--surface-1);
+  background: var(--surface-3);
 }
 
 .bars__bar {
   display: block;
   height: 100%;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--text-muted);
 }
 
 .bars__value {
@@ -872,6 +903,10 @@
 .settings .persona-editor {
   height: auto;
   overflow: visible;
+}
+
+.settings .persona-editor + .persona-editor {
+  border-top: 1px solid var(--border);
 }
 
 /* ---------- Experiments ---------- */
@@ -894,7 +929,7 @@
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -928,7 +963,7 @@
   overflow-x: auto;
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   white-space: pre-wrap;
 }
@@ -939,7 +974,7 @@
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 .experiments__check {
@@ -973,8 +1008,8 @@
   margin: 0;
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
   color: var(--text);
   line-height: 1.5;
 }
@@ -985,7 +1020,7 @@
   height: 16px;
   margin-top: 2px;
   border: 2px solid var(--border-strong);
-  border-top-color: var(--accent-hover);
+  border-top-color: var(--text);
   border-radius: var(--radius-pill);
   animation: spin 0.8s linear infinite;
 }
@@ -1067,7 +1102,7 @@
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
   text-align: left;
   cursor: pointer;
@@ -1079,12 +1114,13 @@
 }
 
 .member[aria-pressed='true'] {
-  border-color: var(--accent);
+  border-color: var(--text-muted);
+  background: var(--surface-3);
 }
 
 .member[data-state='working'] {
-  border-color: rgb(109 115 242 / 55%);
-  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
 }
 
 .member__icon {
@@ -1093,7 +1129,7 @@
 }
 
 .member[data-state='working'] .member__icon {
-  color: var(--accent-hover);
+  color: var(--text);
   animation: spin 1.2s linear infinite;
 }
 
@@ -1131,7 +1167,7 @@
   margin-top: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
   animation: toast-in var(--duration-medium) var(--ease-out);
 }
@@ -1185,7 +1221,7 @@
 .activity__who {
   flex: none;
   min-width: 68px;
-  color: var(--accent-hover);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1211,7 +1247,7 @@
   margin: var(--space-3) 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -1267,10 +1303,6 @@
 
 .handoff__publish input:not([type='checkbox']) {
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  color: var(--text);
 }
 
 .handoff__publish .handoff__check {
@@ -1309,7 +1341,7 @@
 .report__card {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
 }
 
@@ -1373,7 +1405,7 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-size: var(--text-sm);
 }
 
@@ -1398,10 +1430,6 @@
 .memory__edit textarea,
 .memory__add textarea {
   padding: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  color: var(--text);
 }
 
 .memory__add {

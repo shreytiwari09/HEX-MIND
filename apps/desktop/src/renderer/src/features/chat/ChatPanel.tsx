@@ -1,7 +1,8 @@
-import { Play, Plus, Send, SquareTerminal } from 'lucide-react'
+import { FolderOpen, MessageSquare, Play, Plus, Send, SquareTerminal } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
-import { EmptyState, PanelHeader } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
+import { PanelHeader } from '../../components/Panel'
 import type { ChatMode } from '../../lib/api'
 import { MessageView } from './MessageView'
 import type { Chat } from './useChat'
@@ -103,9 +104,11 @@ export function ChatPanel({ chat, enabled, disabledReason, onOpenRun, onOpenFile
 
       <div className="chat__messages" ref={listRef} aria-live="polite">
         {!enabled ? (
-          <EmptyState title="Chat is unavailable">{disabledReason}</EmptyState>
+          <EmptyState compact title="Chat is unavailable" icon={FolderOpen}>
+            {disabledReason}
+          </EmptyState>
         ) : chat.messages.length === 0 && !chat.pending ? (
-          <EmptyState title="Ask about this project">
+          <EmptyState compact title="Ask about this project" icon={MessageSquare}>
             Ask mode answers using the current files. Edit mode starts an agent run.
           </EmptyState>
         ) : (
@@ -150,7 +153,7 @@ export function ChatPanel({ chat, enabled, disabledReason, onOpenRun, onOpenFile
             </button>
           ))}
         </div>
-        <div className="composer__row">
+        <div className="composer__box">
           <textarea
             className="composer__input"
             aria-label="Message"
@@ -169,7 +172,7 @@ export function ChatPanel({ chat, enabled, disabledReason, onOpenRun, onOpenFile
             disabled={!enabled || !draft.trim() || chat.pending !== null}
             onClick={() => void submit()}
           >
-            <Send size={16} />
+            <Send size={14} />
           </button>
         </div>
       </div>

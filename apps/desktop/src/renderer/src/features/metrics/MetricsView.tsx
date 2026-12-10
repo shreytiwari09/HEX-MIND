@@ -18,7 +18,9 @@ function Card({ label, value, hint }: { label: string; value: string; hint?: str
   return (
     <div className="metrics__card">
       <span className="metrics__card-label">{label}</span>
-      <strong className="metrics__card-value">{value}</strong>
+      <strong className={/\d/.test(value) ? 'metrics__card-value' : 'metrics__card-value metrics__card-value--text'}>
+        {value}
+      </strong>
       {hint && <span className="mission__muted">{hint}</span>}
     </div>
   )
@@ -60,7 +62,7 @@ export function MetricsView({ api, projectId, missionId }: Props) {
       <div className="metrics__cards">
         <Card label="Missions" value={count(metrics.missions.count)} hint={`avg ${duration(metrics.missions.avg_duration_s)}`} />
         <Card label="Spent" value={usd(calls.cost_usd)} hint={calls.without_cost > 0 ? `${calls.without_cost} calls had no price` : undefined} />
-        <Card label="Model calls" value={count(calls.count)} hint={`${percent(calls.error_rate)} failed${calls.replayed ? `, ${calls.replayed} replayed` : ''}`} />
+        <Card label="Model calls" value={count(calls.count)} hint={`${calls.error_rate === null ? 'failure rate not measured' : `${percent(calls.error_rate)} failed`}${calls.replayed ? `, ${calls.replayed} replayed` : ''}`} />
         <Card label="Tokens" value={count(calls.input_tokens + calls.output_tokens)} hint={`${count(calls.input_tokens)} in · ${count(calls.output_tokens)} out`} />
         <Card
           label="Latency"

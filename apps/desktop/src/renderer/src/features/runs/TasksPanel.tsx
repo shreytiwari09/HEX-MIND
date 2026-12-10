@@ -1,4 +1,5 @@
-import { EmptyState } from '../../components/Panel'
+import { ListChecks, TriangleAlert } from 'lucide-react'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient } from '../../lib/api'
 import { useRunTasks } from './useRunTasks'
 
@@ -11,9 +12,9 @@ interface Props {
 export function TasksPanel({ api, runId }: Props) {
   const { tasks, error } = useRunTasks(api, runId)
 
-  if (!runId) return <EmptyState title="No run selected" />
-  if (error) return <EmptyState title="Could not load tasks">{error}</EmptyState>
-  if (tasks.length === 0) return <EmptyState title="No tasks yet">The Planner has not created tasks for this run.</EmptyState>
+  if (!runId) return <EmptyState compact title="No run selected" icon={ListChecks} />
+  if (error) return <EmptyState compact title="Could not load tasks" icon={TriangleAlert}>{error}</EmptyState>
+  if (tasks.length === 0) return <EmptyState compact title="No tasks yet" icon={ListChecks}>The Planner has not created tasks for this run.</EmptyState>
 
   return (
     <table className="events-table">

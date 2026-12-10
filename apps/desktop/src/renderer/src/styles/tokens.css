@@ -1,39 +1,13 @@
-/* Design tokens. Dark-first; all component styles reference these variables. */
+/* Design tokens. Near-monochrome: greys and white do the work; one restrained blue accent is
+   used only for focus, selection, links and active indicators. Dark is the default; the theme is
+   chosen with data-theme on <html> (see features/settings/useTheme.ts). All component styles
+   reference these variables, never raw colours. */
+
+/* Theme-independent tokens */
 :root {
-  color-scheme: dark;
-
-  /* Surfaces (layered charcoal) */
-  --surface-0: #0f1115;
-  --surface-1: #151821;
-  --surface-2: #1b1f2a;
-  --surface-3: #232838;
-  --border: #2a3040;
-  --border-strong: #3a4256;
-
-  /* Text */
-  --text: #e6e8ef;
-  --text-muted: #9aa3b5;
-  --text-faint: #6b7385;
-
-  /* Accent (indigo) */
-  --accent: #6d73f2;
-  --accent-hover: #8186f5;
-  --accent-contrast: #ffffff;
-  --accent-soft: rgb(109 115 242 / 16%);
-
-  /* Semantic */
-  --success: #3fb67a;
-  --warning: #e0a63a;
-  --danger: #e5534b;
-  --info: #5b9cf5;
-
-  /* Agent frameworks (badges, topology) */
-  --framework-adk: #5b9cf5;
-  --framework-crewai: #e8854a;
-
   /* Typography */
-  --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  --font-ui: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -45,28 +19,129 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
 
   /* Shape */
   --radius-sm: 4px;
   --radius-md: 6px;
+  --radius-lg: 8px;
   --radius-pill: 999px;
 
-  /* Layout */
+  /* Layout. The three sizes are set from the saved layout by usePanelSizes. */
   --topbar-height: 40px;
   --activitybar-width: 48px;
   --sidebar-width: 260px;
-  --rightpanel-width: 360px;
-  --bottompanel-height: 200px;
+  --rightpanel-width: 380px;
+  --bottompanel-height: 220px;
   --statusbar-height: 24px;
 
   /* Motion */
   --duration-fast: 120ms;
   --duration-medium: 200ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 45%), 0 2px 8px rgb(0 0 0 / 30%);
+
   --focus-ring: 0 0 0 2px var(--accent);
+}
+
+/* Dark (default) */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces: true black canvas, layered greys */
+  --surface-0: #000000;
+  --surface-1: #0a0a0a;
+  --surface-2: #141414;
+  --surface-3: #1f1f1f;
+  --border: #222222;
+  --border-strong: #333333;
+
+  /* Text */
+  --text: #ededed;
+  --text-muted: #a1a1a1;
+  --text-faint: #808080;
+
+  /* Accent (focus, selection, links, active indicators only) */
+  --accent: #4c9bff;
+  --accent-hover: #6cadff;
+  --accent-contrast: #000000;
+  --accent-soft: rgb(76 155 255 / 14%);
+  --selection: rgb(76 155 255 / 30%);
+
+  /* Primary buttons: inverted monochrome */
+  --primary-bg: #ededed;
+  --primary-fg: #0a0a0a;
+  --primary-hover: #ffffff;
+
+  /* Controls */
+  --input-bg: var(--surface-2);
+  --segment-active-bg: var(--surface-3);
+
+  /* Semantic */
+  --success: #45c07a;
+  --warning: #f0b43c;
+  --danger: #f25c5f;
+  --info: #4c9bff;
+  --success-soft: rgb(69 192 122 / 14%);
+  --warning-soft: rgb(240 180 60 / 12%);
+  --danger-soft: rgb(242 92 95 / 12%);
+
+  /* Agent frameworks (badges, topology) */
+  --framework-adk: #4c9bff;
+  --framework-crewai: #f0914d;
+
+  /* Browser surfaces and overlays */
+  --scrollbar: #2a2a2a;
+  --scrollbar-hover: #3d3d3d;
+  --backdrop: rgb(0 0 0 / 60%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 60%), 0 2px 8px rgb(0 0 0 / 40%);
+}
+
+/* Light */
+[data-theme='light'] {
+  color-scheme: light;
+
+  --surface-0: #ffffff;
+  --surface-1: #fafafa;
+  --surface-2: #f2f2f2;
+  --surface-3: #e8e8e8;
+  --border: #e6e6e6;
+  --border-strong: #d1d1d1;
+
+  --text: #0a0a0a;
+  --text-muted: #5c5c5c;
+  --text-faint: #6e6e6e;
+
+  --accent: #0062e0;
+  --accent-hover: #0052bd;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgb(0 98 224 / 10%);
+  --selection: rgb(0 98 224 / 20%);
+
+  --primary-bg: #0a0a0a;
+  --primary-fg: #ffffff;
+  --primary-hover: #262626;
+
+  --input-bg: var(--surface-0);
+  --segment-active-bg: var(--surface-0);
+
+  --success: #16833f;
+  --warning: #9a5b00;
+  --danger: #d1242f;
+  --info: #0062e0;
+  --success-soft: rgb(22 131 63 / 10%);
+  --warning-soft: rgb(154 91 0 / 10%);
+  --danger-soft: rgb(209 36 47 / 8%);
+
+  --framework-adk: #0062e0;
+  --framework-crewai: #b4540a;
+
+  --scrollbar: #d4d4d4;
+  --scrollbar-hover: #b5b5b5;
+  --backdrop: rgb(0 0 0 / 30%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 14%), 0 2px 8px rgb(0 0 0 / 8%);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,28 +3,24 @@
 /* ---------- Browser surfaces ---------- */
 
 ::selection {
-  background: rgb(109 115 242 / 35%);
-  color: var(--text);
+  background: var(--selection);
+  color: inherit;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-}
-
+/* Thin themed scrollbars (Chromium draws the ::-webkit-scrollbar parts below). */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   border-radius: var(--radius-pill);
-  background: var(--border-strong) padding-box;
+  background: var(--scrollbar) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--text-faint);
+  background-color: var(--scrollbar-hover);
 }
 
 ::-webkit-scrollbar-track,
@@ -34,7 +30,7 @@
 
 input,
 textarea {
-  caret-color: var(--accent-hover);
+  caret-color: var(--accent);
 }
 
 .visually-hidden {
@@ -74,15 +70,16 @@ textarea {
 }
 
 .kbd--on-accent {
-  border-color: rgb(255 255 255 / 25%);
-  background: rgb(255 255 255 / 12%);
-  color: var(--accent-contrast);
+  border-color: color-mix(in srgb, var(--primary-fg) 30%, transparent);
+  background: color-mix(in srgb, var(--primary-fg) 8%, transparent);
+  color: var(--primary-fg);
 }
 
 /* ---------- Status bar ---------- */
 
 .statusbar {
   grid-area: status;
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -140,7 +137,7 @@ textarea {
 
 .statusbar__dot--live {
   background: var(--success);
-  box-shadow: 0 0 0 3px rgb(63 182 122 / 20%);
+  box-shadow: 0 0 0 3px var(--success-soft);
 }
 
 .statusbar__link,
@@ -163,7 +160,7 @@ textarea {
   display: flex;
   justify-content: center;
   padding-top: 14vh;
-  background: rgb(5 6 9 / 55%);
+  background: var(--backdrop);
   animation: fade-in var(--duration-medium) var(--ease-out);
 }
 
@@ -174,7 +171,7 @@ textarea {
   max-height: min(480px, 70vh);
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-1);
   box-shadow: var(--shadow-overlay);
   animation: palette-in var(--duration-medium) var(--ease-out);
@@ -198,6 +195,10 @@ textarea {
   font: inherit;
   font-size: 15px;
   outline: none;
+}
+
+.palette__input:focus-visible {
+  box-shadow: none;
 }
 
 .palette__input::placeholder {
@@ -231,7 +232,7 @@ textarea {
 }
 
 .palette__item[aria-selected='true'] {
-  background: var(--accent-soft);
+  background: var(--surface-3);
 }
 
 .palette__item[aria-disabled='true'] {
@@ -251,7 +252,7 @@ textarea {
 }
 
 .palette__enter {
-  color: var(--accent-hover);
+  color: var(--text-muted);
 }
 
 .palette__empty {
@@ -295,8 +296,8 @@ textarea {
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
   box-shadow: var(--shadow-overlay);
   font-size: var(--text-sm);
   pointer-events: auto;
@@ -327,6 +328,11 @@ textarea {
 }
 
 /* ---------- Welcome ---------- */
+
+/* The Welcome screen is taller than a short window: it scrolls instead of being cut off. */
+.editor:has(> .welcome) {
+  overflow-y: auto;
+}
 
 .welcome {
   max-width: 600px;
@@ -360,7 +366,8 @@ textarea {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
   list-style: none;
 }
 
@@ -390,7 +397,7 @@ textarea {
 
 .step[data-done='true'] .step__marker {
   border-color: transparent;
-  background: rgb(63 182 122 / 16%);
+  background: var(--success-soft);
   color: var(--success);
 }
 

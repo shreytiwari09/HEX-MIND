@@ -1,10 +1,11 @@
 import { DiffEditor } from '@monaco-editor/react'
-import { X } from 'lucide-react'
+import { FileDiff, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { EmptyState } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { ApiClient, RunDiff } from '../../lib/api'
-import { HEX_THEME } from '../editor/monaco'
+import { EDITOR_FONT_FAMILY, EDITOR_FONT_SIZE, monacoThemeFor } from '../editor/monaco'
+import { useTheme } from '../settings/useTheme'
 
 const CHANGE_LABEL = { added: 'A', modified: 'M', deleted: 'D' } as const
 
@@ -19,6 +20,7 @@ export function DiffView({ api, runId, onClose }: Props) {
   const [diff, setDiff] = useState<RunDiff | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const { resolved: theme } = useTheme()
 
   useEffect(() => {
     setDiff(null)
@@ -46,11 +48,11 @@ export function DiffView({ api, runId, onClose }: Props) {
         </button>
       </div>
       {error ? (
-        <EmptyState title="Could not load the diff">{error}</EmptyState>
+        <EmptyState title="Could not load the diff" icon={TriangleAlert}>{error}</EmptyState>
       ) : !diff ? (
         <EmptyState title="Loading diff…" />
       ) : diff.files.length === 0 ? (
-        <EmptyState title="This run changed no files" />
+        <EmptyState title="This run changed no files" icon={FileDiff} />
       ) : (
         <div className="diff-view__body">
           <ul className="diff-files" aria-label="Changed files">
@@ -78,7 +80,7 @@ export function DiffView({ api, runId, onClose }: Props) {
                 modified={file.modified ?? ''}
                 originalModelPath={`diff:///${runId}/base/${file.path}`}
                 modifiedModelPath={`diff:///${runId}/run/${file.path}`}
-                theme={HEX_THEME}
+                theme={monacoThemeFor(theme)}
                 options={{
                   readOnly: true,
                   originalEditable: false,
@@ -86,7 +88,8 @@ export function DiffView({ api, runId, onClose }: Props) {
                   minimap: { enabled: false },
                   automaticLayout: true,
                   scrollBeyondLastLine: false,
-                  fontSize: 13
+                  fontFamily: EDITOR_FONT_FAMILY,
+                  fontSize: EDITOR_FONT_SIZE
                 }}
               />
             )}

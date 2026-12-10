@@ -1,3 +1,6 @@
+import { Plug } from 'lucide-react'
+
+import { EmptyState } from '../../components/EmptyState'
 import type { PluginStatus } from './types'
 import type { PluginsData } from './usePlugins'
 
@@ -27,7 +30,9 @@ export function PluginList({ data, selectedId, onSelect, onNew }: Props) {
         </p>
       )}
       {data.loaded && data.plugins.length === 0 && (
-        <p className="mission__muted">No plugins yet. The H.E.X workspace tools are always on.</p>
+        <EmptyState compact title="No plugins yet" icon={Plug}>
+          The H.E.X workspace tools are always on.
+        </EmptyState>
       )}
       {data.plugins.map((plugin) => (
         <button

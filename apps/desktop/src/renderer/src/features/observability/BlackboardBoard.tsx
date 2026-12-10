@@ -1,6 +1,7 @@
+import { LayoutList } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { EmptyState } from '../../components/Panel'
+import { EmptyState } from '../../components/EmptyState'
 import type { AgentEvent } from '../../generated/events'
 import type { Task } from '../../lib/api'
 import { deriveClaimLog, leaseSecondsLeft } from './derive'
@@ -26,7 +27,7 @@ export function BlackboardBoard({ tasks, events }: Props) {
   const log = deriveClaimLog(events)
 
   if (tasks.length === 0) {
-    return <EmptyState title="The Blackboard is empty">Tasks appear here when the Planner posts them.</EmptyState>
+    return <EmptyState title="The Blackboard is empty" icon={LayoutList}>Tasks appear here when the Planner posts them.</EmptyState>
   }
 
   return (

@@ -1,4 +1,5 @@
-import { EmptyState } from '../../components/Panel'
+import { Bot } from 'lucide-react'
+import { EmptyState } from '../../components/EmptyState'
 import type { AgentEvent } from '../../generated/events'
 import { deriveTopology, type TopologyNode } from './derive'
 import { FrameworkBadge } from './FrameworkBadge'
@@ -26,7 +27,7 @@ const PATTERN: Record<string, string> = {
  */
 export function PatternTopology({ events }: { events: AgentEvent[] }) {
   const roots = deriveTopology(events)
-  if (roots.length === 0) return <EmptyState title="No agents have started" />
+  if (roots.length === 0) return <EmptyState title="No agents have started" icon={Bot} />
 
   return (
     <div className="obs-topology">

@@ -1,0 +1,817 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T00:00:00Z",
+  "title": "Design System: H.E.X Mind",
+  "extensions": {
+    "colorMeta": {
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "Void (dark)",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-panel": {
+        "role": "neutral",
+        "displayName": "Panel (dark)",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-raised": {
+        "role": "neutral",
+        "displayName": "Raised (dark)",
+        "canonical": "#141414",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-active": {
+        "role": "neutral",
+        "displayName": "Active (dark)",
+        "canonical": "#1f1f1f",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-hairline": {
+        "role": "neutral",
+        "displayName": "Hairline (dark)",
+        "canonical": "#222222",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong (dark)",
+        "canonical": "#333333",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-text": {
+        "role": "neutral",
+        "displayName": "Ink (dark)",
+        "canonical": "#ededed",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-text-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink (dark)",
+        "canonical": "#a1a1a1",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-text-faint": {
+        "role": "neutral",
+        "displayName": "Faint Ink (dark)",
+        "canonical": "#808080",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Signal Blue (dark)",
+        "canonical": "#4c9bff",
+        "tonalRamp": [
+          "#0b2a52",
+          "#123f78",
+          "#1c579f",
+          "#2a70c7",
+          "#4c9bff",
+          "#6cadff",
+          "#9cc8ff",
+          "#d6e8ff"
+        ]
+      },
+      "dark-accent-hover": {
+        "role": "primary",
+        "displayName": "Signal Blue Hover (dark)",
+        "canonical": "#6cadff",
+        "tonalRamp": [
+          "#0b2a52",
+          "#123f78",
+          "#1c579f",
+          "#2a70c7",
+          "#4c9bff",
+          "#6cadff",
+          "#9cc8ff",
+          "#d6e8ff"
+        ]
+      },
+      "dark-primary-bg": {
+        "role": "neutral",
+        "displayName": "Inverted Primary (dark)",
+        "canonical": "#ededed",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-primary-fg": {
+        "role": "neutral",
+        "displayName": "Inverted Primary Text (dark)",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-primary-hover": {
+        "role": "neutral",
+        "displayName": "Inverted Primary Hover (dark)",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#000000",
+          "#0a0a0a",
+          "#141414",
+          "#1f1f1f",
+          "#222222",
+          "#333333",
+          "#808080",
+          "#a1a1a1"
+        ]
+      },
+      "dark-success": {
+        "role": "semantic",
+        "displayName": "Success (dark)",
+        "canonical": "#45c07a",
+        "tonalRamp": [
+          "#0b2e19",
+          "#114a28",
+          "#16833f",
+          "#2c9e58",
+          "#45c07a",
+          "#74d39c",
+          "#a6e4bf",
+          "#dcf4e6"
+        ]
+      },
+      "dark-warning": {
+        "role": "semantic",
+        "displayName": "Warning (dark)",
+        "canonical": "#f0b43c",
+        "tonalRamp": [
+          "#3a2400",
+          "#5c3700",
+          "#9a5b00",
+          "#c98a1e",
+          "#f0b43c",
+          "#f4c86e",
+          "#f8dca0",
+          "#fdf2db"
+        ]
+      },
+      "dark-danger": {
+        "role": "semantic",
+        "displayName": "Danger (dark)",
+        "canonical": "#f25c5f",
+        "tonalRamp": [
+          "#4a0c10",
+          "#7d1219",
+          "#d1242f",
+          "#e44448",
+          "#f25c5f",
+          "#f68587",
+          "#f9b1b2",
+          "#fde3e3"
+        ]
+      },
+      "light-canvas": {
+        "role": "neutral",
+        "displayName": "Paper (light)",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-panel": {
+        "role": "neutral",
+        "displayName": "Panel (light)",
+        "canonical": "#fafafa",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-raised": {
+        "role": "neutral",
+        "displayName": "Raised (light)",
+        "canonical": "#f2f2f2",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-active": {
+        "role": "neutral",
+        "displayName": "Active (light)",
+        "canonical": "#e8e8e8",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-hairline": {
+        "role": "neutral",
+        "displayName": "Hairline (light)",
+        "canonical": "#e6e6e6",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong (light)",
+        "canonical": "#d1d1d1",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-text": {
+        "role": "neutral",
+        "displayName": "Ink (light)",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-text-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink (light)",
+        "canonical": "#5c5c5c",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-text-faint": {
+        "role": "neutral",
+        "displayName": "Faint Ink (light)",
+        "canonical": "#6e6e6e",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "Signal Blue (light)",
+        "canonical": "#0062e0",
+        "tonalRamp": [
+          "#00214d",
+          "#003373",
+          "#004599",
+          "#0052bd",
+          "#0062e0",
+          "#3d87ec",
+          "#8ab5f4",
+          "#d9e7fb"
+        ]
+      },
+      "light-accent-hover": {
+        "role": "primary",
+        "displayName": "Signal Blue Hover (light)",
+        "canonical": "#0052bd",
+        "tonalRamp": [
+          "#00214d",
+          "#003373",
+          "#004599",
+          "#0052bd",
+          "#0062e0",
+          "#3d87ec",
+          "#8ab5f4",
+          "#d9e7fb"
+        ]
+      },
+      "light-primary-bg": {
+        "role": "neutral",
+        "displayName": "Inverted Primary (light)",
+        "canonical": "#0a0a0a",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-primary-fg": {
+        "role": "neutral",
+        "displayName": "Inverted Primary Text (light)",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-primary-hover": {
+        "role": "neutral",
+        "displayName": "Inverted Primary Hover (light)",
+        "canonical": "#262626",
+        "tonalRamp": [
+          "#0a0a0a",
+          "#5c5c5c",
+          "#6e6e6e",
+          "#d1d1d1",
+          "#e6e6e6",
+          "#e8e8e8",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "light-success": {
+        "role": "semantic",
+        "displayName": "Success (light)",
+        "canonical": "#16833f",
+        "tonalRamp": [
+          "#0b2e19",
+          "#114a28",
+          "#16833f",
+          "#2c9e58",
+          "#45c07a",
+          "#74d39c",
+          "#a6e4bf",
+          "#dcf4e6"
+        ]
+      },
+      "light-warning": {
+        "role": "semantic",
+        "displayName": "Warning (light)",
+        "canonical": "#9a5b00",
+        "tonalRamp": [
+          "#3a2400",
+          "#5c3700",
+          "#9a5b00",
+          "#c98a1e",
+          "#f0b43c",
+          "#f4c86e",
+          "#f8dca0",
+          "#fdf2db"
+        ]
+      },
+      "light-danger": {
+        "role": "semantic",
+        "displayName": "Danger (light)",
+        "canonical": "#d1242f",
+        "tonalRamp": [
+          "#4a0c10",
+          "#7d1219",
+          "#d1242f",
+          "#e44448",
+          "#f25c5f",
+          "#f68587",
+          "#f9b1b2",
+          "#fde3e3"
+        ]
+      }
+    },
+    "themeTokens": {
+      "note": "Runtime tokens in src/renderer/src/styles/tokens.css, switched by data-theme on <html>; components read these, never raw hex.",
+      "dark": {
+        "--accent-soft": "rgb(76 155 255 / 14%)",
+        "--selection": "rgb(76 155 255 / 30%)",
+        "--accent-contrast": "#000000",
+        "--input-bg": "var(--surface-2)",
+        "--segment-active-bg": "var(--surface-3)",
+        "--info": "#4c9bff",
+        "--success-soft": "rgb(69 192 122 / 14%)",
+        "--warning-soft": "rgb(240 180 60 / 12%)",
+        "--danger-soft": "rgb(242 92 95 / 12%)",
+        "--scrollbar": "#2a2a2a",
+        "--scrollbar-hover": "#3d3d3d",
+        "--backdrop": "rgb(0 0 0 / 60%)"
+      },
+      "light": {
+        "--accent-soft": "rgb(0 98 224 / 10%)",
+        "--selection": "rgb(0 98 224 / 20%)",
+        "--accent-contrast": "#ffffff",
+        "--input-bg": "var(--surface-0)",
+        "--segment-active-bg": "var(--surface-0)",
+        "--info": "#0062e0",
+        "--success-soft": "rgb(22 131 63 / 10%)",
+        "--warning-soft": "rgb(154 91 0 / 10%)",
+        "--danger-soft": "rgb(209 36 47 / 8%)",
+        "--scrollbar": "#d4d4d4",
+        "--scrollbar-hover": "#b5b5b5",
+        "--backdrop": "rgb(0 0 0 / 30%)"
+      }
+    },
+    "monacoThemes": {
+      "hex-dark": {
+        "editor.background": "#000000",
+        "editor.foreground": "#ededed",
+        "editor.lineHighlightBackground": "#0f0f0f",
+        "editor.selectionBackground": "#4c9bff4d",
+        "editorCursor.foreground": "#4c9bff",
+        "editorLineNumber.foreground": "#5c5c5c",
+        "editorLineNumber.activeForeground": "#a1a1a1",
+        "editorWidget.background": "#141414",
+        "editorWidget.border": "#333333"
+      },
+      "hex-light": {
+        "editor.background": "#ffffff",
+        "editor.foreground": "#0a0a0a",
+        "editor.lineHighlightBackground": "#f7f7f7",
+        "editor.selectionBackground": "#0062e033",
+        "editorCursor.foreground": "#0062e0",
+        "editorLineNumber.foreground": "#a3a3a3",
+        "editorLineNumber.activeForeground": "#5c5c5c",
+        "editorWidget.background": "#fafafa",
+        "editorWidget.border": "#d1d1d1"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Welcome title and backend starting/failed screens."
+      },
+      "headline": {
+        "displayName": "Page title",
+        "purpose": "Page titles on Models & Keys, Agents, new mission, Experiments (raw 20px in pages.css, not a token)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Mission titles, Settings panel titles, summary values."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI text at 13px; 1.5 line height for prose."
+      },
+      "body-sm": {
+        "displayName": "Body small",
+        "purpose": "Tabs, panel headers, field labels, banners."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Status bar, chips, keycaps, message meta."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Monaco at 13px; code, paths, model names and numbers with tabular figures."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay-dark",
+        "value": "0 16px 48px rgb(0 0 0 / 60%), 0 2px 8px rgb(0 0 0 / 40%)",
+        "purpose": "Command palette and toasts, dark theme only."
+      },
+      {
+        "name": "overlay-light",
+        "value": "0 16px 48px rgb(0 0 0 / 14%), 0 2px 8px rgb(0 0 0 / 8%)",
+        "purpose": "Command palette and toasts, light theme only."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px var(--accent)",
+        "purpose": "Keyboard focus; inset variant where the element is flush with a panel edge."
+      },
+      {
+        "name": "state-ring",
+        "value": "0 0 0 3px var(--success-soft)",
+        "purpose": "Live status-bar dot (1px on the active topology node). Unblurred."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration-fast",
+        "value": "120ms",
+        "purpose": "Hover colour and border changes; resize line fade."
+      },
+      {
+        "name": "duration-medium",
+        "value": "200ms",
+        "purpose": "Palette, backdrop and toast entry."
+      },
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "All entry animations."
+      },
+      {
+        "name": "resize-hover-delay",
+        "value": "150ms",
+        "purpose": "Delay before the resize line shows on hover."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0ms",
+        "purpose": "Both durations under prefers-reduced-motion."
+      }
+    ],
+    "layout": {
+      "topbar": "40px",
+      "activitybar": "48px",
+      "statusbar": "24px",
+      "sidebar": {
+        "default": "260px",
+        "min": "180px",
+        "max": "520px"
+      },
+      "rightpanel": {
+        "default": "380px",
+        "min": "280px",
+        "max": "720px"
+      },
+      "bottompanel": {
+        "default": "220px",
+        "min": "120px",
+        "max": "70% of window height",
+        "open": "false by default"
+      },
+      "editorMin": "320px",
+      "macTrafficLightInset": "78px",
+      "pageFormWidth": "760px",
+      "pageWideWidth": "1120px",
+      "pagePad": "32px 40px",
+      "welcomeWidth": "600px",
+      "storageKeys": {
+        "layout": "hex.layout",
+        "theme": "hex.theme"
+      }
+    },
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Inverted monochrome; at most one per view.",
+      "html": "<button class=\"ds-btn-primary\">Start mission</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid transparent;border-radius:var(--radius-md);background:var(--primary-bg);color:var(--primary-fg);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:13px;font-weight:500;cursor:pointer;transition:background var(--duration-fast)}.ds-btn-primary:hover{background:var(--primary-hover)}.ds-btn-primary:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}.ds-btn-primary:disabled{opacity:.4;cursor:not-allowed}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default button: transparent with a strong hairline.",
+      "html": "<button class=\"ds-btn\">Open folder</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:transparent;color:var(--text);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:13px;font-weight:500;cursor:pointer;transition:background var(--duration-fast),border-color var(--duration-fast)}.ds-btn:hover{background:var(--surface-3)}.ds-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive actions; tinted only on hover.",
+      "html": "<button class=\"ds-btn-danger\">Discard changes</button>",
+      "css": ".ds-btn-danger{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--danger);border-radius:var(--radius-md);background:transparent;color:var(--danger);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:13px;font-weight:500;cursor:pointer}.ds-btn-danger:hover{background:var(--danger-soft)}.ds-btn-danger:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "32px form field; blue border and ring on focus.",
+      "html": "<input class=\"ds-input\" placeholder=\"Mission title\">",
+      "css": ".ds-input{height:32px;padding:0 8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--input-bg);color:var(--text);caret-color:var(--accent);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:13px}.ds-input::placeholder{color:var(--text-faint)}.ds-input:focus-visible{border-color:var(--accent);outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented",
+      "description": "Ask / Edit / Auto mode switch in the composer.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><button role=\"radio\" aria-checked=\"false\">Ask</button><button role=\"radio\" aria-checked=\"true\">Edit</button><button role=\"radio\" aria-checked=\"false\">Auto</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:2px;padding:2px;border-radius:var(--radius-md);background:var(--surface-2)}.ds-seg button{height:22px;padding:0 12px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:12px;font-weight:500;cursor:pointer}.ds-seg button:hover{color:var(--text)}.ds-seg button[aria-checked=true]{background:var(--segment-active-bg);color:var(--text)}.ds-seg button:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "View tabs with a 1px ink underline on the selected tab.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button role=\"tab\" aria-selected=\"true\">Report</button><button role=\"tab\" aria-selected=\"false\">Plan</button><button role=\"tab\" aria-selected=\"false\">Events</button></div>",
+      "css": ".ds-tabs{display:flex;gap:4px;padding:0 8px;border-bottom:1px solid var(--border)}.ds-tabs button{height:32px;padding:0 8px;border:0;border-bottom:1px solid transparent;background:transparent;color:var(--text-muted);font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:12px;cursor:pointer}.ds-tabs button:hover{color:var(--text)}.ds-tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--text)}.ds-tabs button:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Sidebar List",
+      "kind": "nav",
+      "refersTo": "list-item",
+      "description": "Missions, skills and Settings sections: grey steps, no side markers.",
+      "html": "<nav class=\"ds-list\"><button>Add login page</button><button aria-current=\"true\">Fix flaky tests</button><button>Dark mode toggle</button></nav>",
+      "css": ".ds-list{display:flex;flex-direction:column;gap:2px;padding:8px;width:240px;background:var(--surface-1)}.ds-list button{min-height:26px;padding:4px 8px;border:0;border-radius:var(--radius-md);background:none;color:var(--text);text-align:left;font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;font-size:13px;cursor:pointer}.ds-list button:hover{background:var(--surface-2)}.ds-list button[aria-current=true]{background:var(--surface-3)}.ds-list button:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Empty State",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Full canvas empty state: icon tile, title, one line, one action.",
+      "html": "<div class=\"ds-empty\"><span class=\"ds-empty__icon\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/></svg></span><p class=\"ds-empty__title\">No missions yet</p><div class=\"ds-empty__body\">Describe a feature and the team plans and builds it.</div><button class=\"ds-empty__action\">New mission</button></div>",
+      "css": ".ds-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:24px 16px;text-align:center;font-family: 'Geist Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;}.ds-empty__icon{display:grid;place-items:center;width:40px;height:40px;margin-bottom:8px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface-2);color:var(--text-faint)}.ds-empty__title{margin:0;color:var(--text);font-size:13px;font-weight:500}.ds-empty__body{max-width:36ch;color:var(--text-muted);font-size:12px;line-height:1.5}.ds-empty__action{margin-top:12px;height:30px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:500;cursor:pointer}.ds-empty__action:hover{background:var(--surface-3)}.ds-empty__action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}"
+    },
+    {
+      "name": "Resize Handle",
+      "kind": "custom",
+      "refersTo": "resize-handle",
+      "description": "Signature: 6px strip on the panel border; 2px blue line after a 150ms hover delay.",
+      "html": "<div class=\"ds-split\"><div class=\"ds-split__side\"></div><div class=\"ds-handle\" role=\"separator\" tabindex=\"0\" aria-orientation=\"vertical\"></div><div class=\"ds-split__main\"></div></div>",
+      "css": ".ds-split{display:flex;height:120px;border:1px solid var(--border)}.ds-split__side{width:160px;background:var(--surface-1);border-right:1px solid var(--border)}.ds-split__main{flex:1;background:var(--surface-0)}.ds-handle{position:relative;width:6px;margin-left:-3px;margin-right:-3px;z-index:1;cursor:col-resize;outline:none}.ds-handle::after{content:'';position:absolute;top:0;bottom:0;left:2px;width:2px;background:var(--accent);opacity:0}.ds-handle:hover::after{opacity:1;transition:opacity var(--duration-fast) 150ms}.ds-handle:focus-visible::after,.ds-handle:active::after{opacity:1;transition:none}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Mono pill for files, routes and context.",
+      "html": "<span class=\"ds-chip\">src/app.tsx</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text-muted);font-family:'Geist Mono Variable',ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;cursor:pointer}.ds-chip:hover{border-color:var(--border-strong);color:var(--text)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Instrument",
+    "overview": "H.E.X Mind plays the pro-IDE category straight, at the craft level of VS Code, Cursor, Zed, Linear and Warp. The code and the agents' work are the content; the chrome recedes into near-monochrome greys on a true black (or pure white) canvas. Hierarchy comes from tone steps and hairlines, never from colour. One blue exists, and it only marks where you are: focus, selection, the caret, links and the resize line.\n\nDensity is desktop-tight: 13px UI text, 26–34px rows, 4px grid. Headings are sentence case with slightly negative tracking. The rejected direction is the blue-grey \"AI dashboard\" with indigo accents and uppercase tracked labels.\n\nDark is the default; light is a full peer, not an afterthought. Every component style reads tokens from `styles/tokens.css`, never raw colours, so both themes stay in lockstep. The theme is set as `data-theme` on `<html>` before first paint; the choice is Dark, Light or Match system (default Dark), flipped instantly from the top bar.",
+    "keyCharacteristics": [
+      "True black #000 / white #fff canvas; panels one step off (#0a0a0a / #fafafa); 1px hairlines.",
+      "Geist for the UI at 13px, Geist Mono for code, paths, numbers, and model names.",
+      "Primary actions are inverted monochrome, never blue.",
+      "Flat: shadows exist only on floating overlays.",
+      "VS Code-style shell with drag-resizable panels that remember their size."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Blue marks only focus, selection, caret, links and resize lines. Primary buttons, active tabs, the active activity-bar indicator and selected rows use ink and grey steps, not blue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Token-Only Rule",
+        "body": "Component CSS references `var(--…)` tokens; raw hex lives only in `tokens.css` and the matching Monaco themes in `features/editor/monaco.ts`.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Headings, labels, group titles and buttons are sentence case. Tracking is 0 or negative (-0.01em to -0.02em on headings); nothing is uppercase or positively tracked.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Panel Rule",
+        "body": "Panels, cards and lists never cast shadows; if something needs separating, step the surface tone or add a hairline.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** reference tokens for every colour, size and radius, and keep dark and light values paired in `tokens.css` (and `monaco.ts` for the editor).",
+      "**Do** separate surfaces with tone steps (canvas, panel, raised, active) and 1px hairlines.",
+      "**Do** make primary actions inverted monochrome and keep at most one primary per view.",
+      "**Do** use Geist Mono with tabular figures for code, paths, model names, numbers and durations.",
+      "**Do** use the shared `EmptyState`: full in the canvas, compact in sidebars and side panels, one action at most.",
+      "**Do** keep form pages within 760px and dashboards within 1120px, with 32px top and 40px side padding.",
+      "**Do** give every interactive element the 2px blue focus ring (inset where the element is flush with a panel edge)."
+    ],
+    "donts": [
+      "**Don't** use gradients, glass or backdrop blur, glows or blurred coloured shadows anywhere in the interface.",
+      "**Don't** use uppercase or positively tracked labels or kickers above headings.",
+      "**Don't** use coloured side borders as status or selection markers on cards, rows or messages (the activity bar's 2px ink indicator is the one IDE-native exception).",
+      "**Don't** fill large areas or primary buttons with the accent; blue stays on focus, selection, caret, links and resize lines.",
+      "**Don't** add shadows to panels, cards or lists; shadows belong to floating overlays only.",
+      "**Don't** add indigo or blue-grey tints to the greys; neutrals are pure grey."
+    ]
+  }
+}

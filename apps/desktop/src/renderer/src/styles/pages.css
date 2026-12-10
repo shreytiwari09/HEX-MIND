@@ -1,0 +1,163 @@
+/* Page layout for the content views (Settings, Models & Keys, Skills, Plugins, Agents, Metrics,
+   Experiments, new mission). Loaded last. Form pages are at most 760px wide, dashboards and tables
+   1120px; every page has 32px above and 40px at the sides. Tokens only. */
+
+:root {
+  --page-pad-y: var(--space-8);
+  --page-pad-x: 40px;
+  --page-gap: var(--space-4);
+  --page-form-width: 760px;
+  --page-wide-width: 1120px;
+}
+
+/* ---------- The page ---------- */
+
+.persona-editor,
+.new-mission,
+.models,
+.experiments,
+.metrics {
+  gap: var(--page-gap);
+  height: 100%;
+  padding: var(--page-pad-y) var(--page-pad-x);
+  overflow-y: auto;
+}
+
+.persona-editor,
+.new-mission {
+  max-width: var(--page-form-width);
+}
+
+.experiments,
+.metrics {
+  max-width: var(--page-wide-width);
+}
+
+/* Models & Keys: the page itself is as wide as its widest tab; connections stay narrow. */
+.models {
+  max-width: var(--page-wide-width);
+}
+
+.connections,
+.team__auto {
+  max-width: var(--page-form-width);
+}
+
+/* ---------- Title and intro ---------- */
+
+.persona-editor > .mission__title,
+.new-mission > .mission__title,
+.models > .mission__title,
+.experiments > .mission__title {
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+}
+
+/* The intro sits 6px under the title (the page gap is 16px) and is at most 72ch wide. */
+.mission__title + .mission__muted,
+.mission__title + p {
+  max-width: 72ch;
+  margin-top: calc(6px - var(--page-gap));
+  line-height: 1.5;
+}
+
+.mission__muted {
+  line-height: 1.5;
+}
+
+/* ---------- Sections ---------- */
+
+.mission__section-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.metrics__block {
+  padding-top: var(--page-pad-y);
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- Settings: panels stacked; 32px, a rule, 32px between them ---------- */
+
+.settings {
+  padding: var(--page-pad-y) var(--page-pad-x);
+}
+
+.settings .persona-editor {
+  max-width: var(--page-form-width);
+  padding: 0;
+}
+
+.settings .persona-editor + .persona-editor {
+  margin-top: var(--page-pad-y);
+  padding-top: var(--page-pad-y);
+}
+
+.settings .persona-editor > .mission__title {
+  font-size: var(--text-lg);
+  line-height: 24px;
+}
+
+/* ---------- Forms ---------- */
+
+.needs-you__field,
+.new-mission__field {
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+legend {
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+/* Buttons in a column are as wide as their label, never the whole column. */
+.experiments__card > .button,
+.experiments__sweep > .button,
+.experiments__override > .button,
+.persona-editor > .button,
+.connections > .button,
+.team__auto > .button {
+  align-self: flex-start;
+}
+
+.experiments__card > .mission__section-title {
+  margin: 0;
+}
+
+.experiments__card p,
+.experiments__sweep p,
+.metrics__block p {
+  margin: 0;
+}
+
+/* Fields in forms: one height, so inputs and selects line up. Textareas keep their own. */
+.new-mission__field input:not([type='checkbox'], [type='radio']),
+.new-mission__field select,
+.needs-you__field input,
+.needs-you__field select,
+.add-connection input,
+.add-connection select,
+.team__auto select,
+.team__auto input:not([type='checkbox'], [type='radio']) {
+  height: 32px;
+  padding: 0 var(--space-2);
+}
+
+select {
+  cursor: pointer;
+}
