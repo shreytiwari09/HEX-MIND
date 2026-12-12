@@ -10,17 +10,22 @@
 Describe an idea. A PM plans it, engineers build it, QA and security check it in a sandbox,<br>
 and you review the result before a single file of yours changes.
 
-![License: MIT](https://img.shields.io/badge/license-MIT-6d73f2)
-![Platforms](https://img.shields.io/badge/runs%20on-macOS%20·%20Windows%20·%20Linux-3a4256)
-![LangGraph](https://img.shields.io/badge/agents-LangGraph-1C3C3C)
-![MCP](https://img.shields.io/badge/tools-MCP-2B3A67)
-![SQLite](https://img.shields.io/badge/database-SQLite-3a4256)
+![License: MIT](https://img.shields.io/badge/license-MIT-0a0a0a?labelColor=3a3a3a)
+![Platforms](https://img.shields.io/badge/runs%20on-macOS%20·%20Windows%20·%20Linux-0a0a0a?labelColor=3a3a3a)
+![LangGraph](https://img.shields.io/badge/agents-LangGraph-0a0a0a?labelColor=3a3a3a)
+![MCP](https://img.shields.io/badge/tools-MCP-0a0a0a?labelColor=3a3a3a)
+![SQLite](https://img.shields.io/badge/database-SQLite-0a0a0a?labelColor=3a3a3a)
 
-[What it does](#what-it-does) · [Install](#install) · [First mission](#your-first-mission) · [How it runs](#where-does-the-code-run) · [Architecture](#architecture) · [Agents](#the-agent-team) · [Scope and safety](#agentic-scope-and-safety) · [Compared](#how-it-compares) · [Status](#status-and-future-scope)
+[What it does](#what-it-does) · [A look around](#a-look-around) · [Install](#install) · [First mission](#your-first-mission) · [How it runs](#where-does-the-code-run) · [Architecture](#architecture) · [Agents](#the-agent-team) · [Scope and safety](#agentic-scope-and-safety) · [Compared](#how-it-compares) · [Status](#status-and-future-scope)
 
 <br>
 
-<img src="docs/images/project.webp" alt="H.E.X Mind with a project open: file explorer, Monaco editor and the agent chat, where the user ran a calculator in the sandbox" width="900">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="H.E.X Mind with a project open: file explorer, Monaco editor and the agent chat, where the user asked what a function does and got an answer with the code and the tests it is covered by" width="900">
+</picture>
+
+<sub>A project open in H.E.X Mind (dark and light themes follow your system). The chat answer is a real reply from a free Groq model, with the files it used.</sub>
 
 </div>
 
@@ -47,8 +52,31 @@ Most AI coding tools are one agent doing everything: planning, writing, and grad
 - 🧾 **A report for every mission.** Time spent working, waiting for you and paused; calls, tokens and cost per agent, feature and model; all from recorded data, with unknowns marked unknown. Download it as Markdown or add it to the project.
 - 🗂️ **Project memory in plain text.** Agents read the project's own `AGENTS.md` (or `CLAUDE.md`) and a short memory H.E.X keeps per project: your answers to the PM's questions and lessons from failures the team fixed. You can read and edit it in **Settings**.
 - 🧩 **Skills and plugins.** 29 built-in skills (SKILL.md), install more from GitHub (Claude and Codex skills work), and attach MCP servers per team member.
-- ⌨️ **Feels like an IDE.** Monaco editor, file explorer, command palette (<kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>), keyboard shortcuts, status bar, a terminal into the project's sandbox.
+- 🖥️ **A finished desktop app.** True-black and light themes (a toggle in the top bar, or follow your system), Geist and Geist Mono, panels you resize by dragging their edges (double-click resets), a Monaco editor, command palette (<kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>), keyboard shortcuts, status bar, and a terminal into the project's sandbox.
 - 📏 **Measured, not claimed.** A built-in evaluation harness (benchmark missions with hidden tests) to compare team setups and prompts. No results are published yet.
+
+---
+
+## A look around
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/setup-dark.webp" alt="The first screen: Set up this computer lists Docker Desktop, Git and the sandbox images, with how to get each one, above the Get started steps"><br><sub><b>First start.</b> The app checks Docker Desktop, Git and the sandbox images and says what to do about each. Here Docker Desktop is installed but not running, so it offers to open it.</sub></td>
+<td width="50%"><img src="docs/images/new-mission.webp" alt="The New mission form: what do you want built, an optional budget, how the team shares work, and optional web research"><br><sub><b>New mission.</b> Describe the idea; set a budget, how the team shares work, and whether researchers may search the web.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/agents.webp" alt="The PM / Tech Lead persona: name, instructions and the skills it is given"><br><sub><b>Agents and skills.</b> Every team member's instructions, skills, plugins and model are editable. You can add your own.</sub></td>
+<td><img src="docs/images/skills.webp" alt="The Skills view listing the built-in skills, with the coding-standards skill open"><br><sub><b>Skills.</b> 29 built-in skills, shown in full before any agent loads one. Add more from GitHub.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/palette.webp" alt="The command palette listing project actions, chat actions and views with their shortcuts"><br><sub><b>Command palette.</b> Every view, action and recent project, one keystroke away.</sub></td>
+<td><img src="docs/images/setup-light.webp" alt="The same first screen in the light theme"><br><sub><b>Light theme.</b> The same screen in light. Switch from the top bar, <b>Settings → Appearance</b> or the palette.</sub></td>
+</tr>
+</table>
+
+### From a real mission
+
+These four screens come from real missions on free models, captured before the redesign, so they show the earlier blue theme. The screens and what they show are the same.
 
 <table>
 <tr>
@@ -56,12 +84,8 @@ Most AI coding tools are one agent doing everything: planning, writing, and grad
 <td width="50%"><img src="docs/images/overview.webp" alt="Observability overview: every step of the run as a plain sentence with who did it"><br><sub><b>Live team view.</b> Who did what and when, from recorded events only. Developer tabs are one switch away.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/team.webp" alt="Team models: each persona with its model, chosen by Auto with the measured reason"><br><sub><b>Team models.</b> Auto explains each choice with what it measured on your account.</sub></td>
-<td><img src="docs/images/welcome.webp" alt="Welcome screen with three getting-started steps and a readiness check of the backend, database and providers"><br><sub><b>First start.</b> Three steps to a first mission, and a readiness check of what is connected.</sub></td>
-</tr>
-<tr>
-<td><img src="docs/images/agents.webp" alt="Agent editor: instructions and skills of the PM persona"><br><sub><b>Agents and skills.</b> Every team member's instructions, skills, plugins and model are editable.</sub></td>
-<td><img src="docs/images/palette.webp" alt="Command palette listing views and actions with shortcuts"><br><sub><b>Command palette.</b> Every view, action and recent project, one keystroke away.</sub></td>
+<td><img src="docs/images/mission.webp" alt="A mission that applied its changes: cost, tokens, the branch, live output and the progress log"><br><sub><b>Mission control.</b> Cost, tokens, the branch, live output from the agents and the progress log, then Review changes, Revert or Discard.</sub></td>
+<td><img src="docs/images/topology.webp" alt="The agent topology of a run"><br><sub><b>Agent topology.</b> Which agents ran, who handed work to whom, and how it ended.</sub></td>
 </tr>
 </table>
 
@@ -77,10 +101,10 @@ The installer holds everything H.E.X needs to run: the desktop app, its Python b
 
 **First launch.** The builds are not signed with a paid certificate, so the system asks you to confirm once:
 
-- **macOS:** right-click the app → **Open**, or **System Settings → Privacy & Security → Open Anyway**. If macOS still refuses, run `xattr -dr com.apple.quarantine "/Applications/H.E.X Mind.app"` in Terminal.
+- **macOS:** drag the app to **Applications**, then right-click it → **Open**, or use **System Settings → Privacy & Security → Open Anyway**. If macOS still refuses, run `xattr -dr com.apple.quarantine "/Applications/H.E.X Mind.app"` in Terminal.
 - **Windows:** on the SmartScreen warning, **More info → Run anyway**.
 
-The app starts its own backend on a random local port with a new access token each launch, and stops it when you quit. If the backend does not start, the app shows why, the end of its log, and a **Restart** button. The Welcome screen then starts with **Set up this computer** (Docker Desktop, Git and the sandbox images, with a button to download missing images) until all three are ready. Your data stays in `~/Library/Application Support/H.E.X Mind` on macOS (`%APPDATA%\H.E.X Mind` on Windows): the database (`data/hexmind.db`), the team's working copies, and `logs/backend.log`.
+The app starts its own backend on a random local port with a new access token each launch, and stops it when you quit. If the backend does not start, the app shows why, the end of its log, and a **Restart** button. Your data stays in `~/Library/Application Support/H.E.X Mind` on macOS (`%APPDATA%\H.E.X Mind` on Windows): the database (`data/hexmind.db`), the team's working copies, and `logs/backend.log`.
 
 ### From source
 
@@ -115,6 +139,8 @@ npm start         # opens the app, which starts its own backend
 5. **Read the report.** When the mission ends, the chat says *Report ready* and the mission screen's **Report** tab shows the time, calls, tokens and cost per agent, feature and model, with **Download .md**.
 6. **Review changes → Apply** (or Discard). Applied work is one commit; **Revert** undoes it. Tick *Add the report to the project* to include it as `HEX-REPORT.md`. The team's working copy is deleted once you apply.
 7. **Next steps** (on the mission screen): **Prepare for GitHub** adds `.env.example`, a CI workflow that runs your tests on every push, Dependabot and deploy notes; **Publish** creates a private GitHub repository with your own `gh` login (H.E.X never sees a GitHub token) and pushes it.
+
+**Making the window yours.** Drag the edge of the sidebar, the chat panel or the bottom panel to resize it; double-click an edge to reset it. <kbd>⌘B</kbd> hides the sidebar, <kbd>⌘J</kbd> the bottom panel and <kbd>⌘L</kbd> the chat. The sun/moon button in the top bar switches themes.
 
 ---
 
@@ -291,7 +317,7 @@ A November 2026 survey of 17 tools ([full report with sources](research_notes/Ag
 
 ## Status and future scope
 
-**Built:** phases P1 to P8 of the [PRD](PRD.md) (missions, team models with Auto, skills and plugins, observability, metrics, the evaluation harness), plus a live team view, a terminal into the project's sandbox, running web apps and command-line programs from chat, and one-click preparation and publishing to GitHub. Since then ([PRD](PRD.md) D89 to D94): one backend process with LangGraph agents and graphs (CrewAI and A2A removed), SQLite instead of PostgreSQL, project notes and memory instead of a vector database, an app that starts its own backend, an installer with Python bundled, and a report for every mission; then (D95) a new logo, true-black and light themes with Geist, drag-to-resize panels and a first-run setup checklist. The project has 1,145 backend tests and 441 desktop tests. Real missions ran end to end on free models before these changes (D65 to D77); a live mission from the installed app is the next check.
+**Built:** phases P1 to P8 of the [PRD](PRD.md) (missions, team models with Auto, skills and plugins, observability, metrics, the evaluation harness), plus a live team view, a terminal into the project's sandbox, running web apps and command-line programs from chat, and one-click preparation and publishing to GitHub. Since then ([PRD](PRD.md) D89 to D94): one backend process with LangGraph agents and graphs (CrewAI and A2A removed), SQLite instead of PostgreSQL, project notes and memory instead of a vector database, an app that starts its own backend, an installer with Python bundled, and a report for every mission; then (D95) a new logo, true-black and light themes with Geist, drag-to-resize panels and a first-run setup checklist. The project has more than 1,100 backend tests and 441 desktop tests. Real missions ran end to end on free models before these changes (D65 to D77); a live mission from the installed app is the next check.
 
 **Known limits today:** Docker Desktop is required for the sandbox, and missions need Git, which H.E.X offers to set up. Builds are unsigned (macOS: an ad-hoc signature only), so the first launch needs a confirmation. Only the macOS Apple Silicon installer has been built and tried; the Intel Mac and Windows installers come from a workflow that has not been run yet, and Linux has no tried build. No experiment results exist yet, so there is no measurement showing that the team does better than a single agent. The single-agent comparison (E1) covers three of its six patterns, and E2, E3 and E6 cannot run yet; the routing labels for E6 were written by the assistant, not by people ([D85](PRD.md)).
 
