@@ -1,6 +1,7 @@
 """Advanced research in the PM scoping chat (PRD D62). The models are scripted and the web is
 faked (search and pages); the sessions, runs, events, LangGraph agents and tool loop are real."""
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -466,3 +467,43 @@ async def test_the_session_cost_says_how_many_calls_had_no_known_price(
     pm_calls = [c for c in calls if c.purpose == "planner"]
     assert session["cost_usd"] == pytest.approx(0.01 * len(pm_calls))
     assert session["unpriced_calls"] == len(calls) - len(pm_calls) > 0  # said, not hidden
+
+
+class Crowd(ScriptedAdapter):
+    """Counts how many researcher calls are in flight at once; Q1's answers come back last."""
+
+    def __init__(self, team: Team) -> None:
+        super().__init__(team)
+        self.in_flight = 0
+        self.peak = 0
+
+    async def complete(self, request: LLMRequest) -> Completion:
+        if request.purpose != "research":
+            return await super().complete(request)
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        try:
+            prompt = "\n".join(m.content or "" for m in request.messages)
+            await asyncio.sleep(0.1 if f"Question to answer: {Q1}" in prompt else 0.02)
+            return await super().complete(request)
+        finally:
+            self.in_flight -= 1
+
+
+@pytest.mark.parametrize(("limit", "peak"), [(3, 2), (1, 1)])
+async def test_researchers_work_at_the_same_time_up_to_the_limit(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path, web: Site, limit: int, peak: int
+) -> None:
+    app.state.services.settings.research_concurrency = limit
+    crowd = Crowd(Team([Q1, Q2]))
+    use_adapter(app, crowd)
+
+    response = await begin(client, repo, research=True, research_confirmed=True)
+
+    assert response.status_code == 201, response.text
+    notes = response.json()["research_notes"]
+    assert crowd.peak == peak
+    # The order follows the questions, not which researcher finished first.
+    assert [f["question"] for f in notes["findings"]] == [Q1, Q2]
+    assert [f["error"] for f in notes["findings"]] == [None, None]
+    assert notes["credits"] == 2.0

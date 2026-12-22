@@ -3,7 +3,7 @@
 Only when the user turned the switch on. The PM names up to MAX_QUESTIONS things worth looking up;
 each goes to a Researcher (a LangGraph agent on the researcher persona's own model route) that has
 two tools, `web_search` (Tavily) and `web_fetch` (the page reader of `research.web`), and nothing
-else: it cannot touch files or the sandbox. Each question runs one after another, under hard limits
+else: it cannot touch files or the sandbox. Researchers work at the same time, under hard limits
 (searches, pages, tool calls), and every model call, search and page is a recorded event of the
 scoping run, so what was looked up is in the trail.
 
@@ -14,6 +14,7 @@ text is itself untrusted (it summarises internet pages), so it is marked like an
 (D50) before the PM reads it.
 """
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass, field
@@ -495,22 +496,30 @@ async def run_research(
         env_key=services.settings.tavily_api_key,
     )
     registry = SkillRegistry(services.settings.data_dir / "skills")
-    findings: list[dict[str, Any]] = []
-    try:
-        for question in questions:
-            findings.append(
-                await research_one(
-                    services,
-                    run_id,
-                    question,
-                    idea=idea,
-                    variant=variant,
-                    search=search,
-                    web=web,
-                    registry=registry,
-                )
+    limit = asyncio.Semaphore(max(1, services.settings.research_concurrency))
+
+    async def look_up(question: str) -> dict[str, Any]:
+        async with limit:
+            return await research_one(
+                services,
+                run_id,
+                question,
+                idea=idea,
+                variant=variant,
+                search=search,
+                web=web,
+                registry=registry,
             )
+
+    # Researchers only read the web, so they can work at the same time (PRD D96). The findings
+    # keep the order of the questions, whoever finishes first.
+    tasks = [asyncio.create_task(look_up(question)) for question in questions]
+    try:
+        findings = await asyncio.gather(*tasks)
     finally:
+        for task in tasks:
+            task.cancel()  # no effect on a finished one; none may outlive the web client
+        await asyncio.gather(*tasks, return_exceptions=True)
         if services.research_web is None:
             await web.aclose()
     known = [f["credits"] for f in findings]

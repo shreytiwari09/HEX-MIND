@@ -81,6 +81,10 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("HEXMIND_TAVILY_API_KEY", "TAVILY_API_KEY", "TAVILY_KEY"),
     )
 
+    # Researchers that look things up at the same time (PRD D96). They only read, so they cannot
+    # conflict; 1 means one after another, for providers with small per-minute limits.
+    research_concurrency: int = 3
+
     # Provider selection policy: tried in this order, skipping unconfigured or unavailable
     # providers. Optional per-complexity orders ({"low": ["ollama", ...]}) override it.
     provider_order: list[str] = ["groq", "gemini", "ollama"]
