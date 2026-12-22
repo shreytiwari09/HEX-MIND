@@ -14,9 +14,12 @@ import time
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
+
+from app.sandbox import acceptance
+from app.sandbox.acceptance import ACCEPTANCE_TESTS
 
 OUTPUT_TAIL_CHARS = 4000
 NetworkMode = Literal["none", "allowlist"]
@@ -35,7 +38,9 @@ INSTALL_NETWORK = "hexmind-install"  # a Docker --internal network: no route out
 # Installs (npm, pip) download and build: a Python app with Streamlit took longer than the 120 s
 # every other check gets (live run, D77).
 INSTALL_TIMEOUT_S = 600
-ACCEPTANCE_TESTS = "tests/acceptance"  # QA's tests (PRD §8.5)
+QA_TESTS_CHANGED = (
+    "it changed QA's tests in tests/acceptance, which were put back: change the code, not the tests"
+)
 
 
 def timeout_for(name: str, default_s: int) -> int:
@@ -132,6 +137,12 @@ def docker_command(
         for rel in hide
         for flag in ("--mount", f"type=tmpfs,target=/work/{rel.strip('/')},tmpfs-size=1m")
     ]
+    read_only: list[str] = []
+    if ACCEPTANCE_TESTS not in hide and acceptance.is_plain_folder(worktree):
+        folder = worktree.resolve() / ACCEPTANCE_TESTS
+        read_only = [
+            "--mount", f"type=bind,source={folder},target=/work/{ACCEPTANCE_TESTS},readonly",
+        ]  # fmt: skip
     return [
         "docker", "run", "--rm",
         "--name", container_name,
@@ -140,6 +151,7 @@ def docker_command(
         "--env", "CI=1",
         *proxy_env,
         "--mount", f"type=bind,source={worktree.resolve()},target=/work",
+        *read_only,
         *hidden,
         "--workdir", "/work",
         image,
@@ -230,6 +242,9 @@ def run_check(
     """Run `command` in the sandbox. `network` is "none" (the default, and always for test and
     start) or "allowlist" (installs: package registries only, through the egress proxy).
 
+    A check that changes QA's tests in `tests/acceptance` does not count, and they are put back
+    (`sandbox.acceptance`).
+
     The `test` check runs without QA's acceptance tests (an empty folder covers
     `tests/acceptance`): QA writes them for the whole milestone before its features exist, so a
     plain `pytest` or `node --test` in an early feature would run tests of later ones and could
@@ -244,12 +259,14 @@ def run_check(
         except (subprocess.SubprocessError, OSError) as exc:
             return CheckOutcome(name, None, 0, "", error=f"could not pull {image}: {exc}")
 
+    acceptance.drop_caches(worktree)
+    before = acceptance.snapshot(worktree)
     container = f"hexmind-check-{uuid.uuid4().hex[:12]}"
     started = time.perf_counter()
     try:
         if network == "allowlist":
             with egress_proxy(allow_hosts) as proxy:
-                return _run(
+                outcome = _run(
                     name,
                     docker_command(
                         image=image, worktree=worktree, command=command,
@@ -257,12 +274,20 @@ def run_check(
                     ),
                     container, timeout_s, started,
                 )  # fmt: skip
-        argv = docker_command(
-            image=image, worktree=worktree, command=command, container_name=container, hide=hide
-        )
-        return _run(name, argv, container, timeout_s, started)
+        else:
+            argv = docker_command(
+                image=image, worktree=worktree, command=command, container_name=container,
+                hide=hide,
+            )  # fmt: skip
+            outcome = _run(name, argv, container, timeout_s, started)
     except (subprocess.SubprocessError, OSError) as exc:
-        return CheckOutcome(name, None, _ms(started), "", error=f"sandbox error: {exc}")
+        outcome = CheckOutcome(name, None, _ms(started), "", error=f"sandbox error: {exc}")
+    acceptance.unlock(worktree)
+    acceptance.drop_caches(worktree)
+    if before is not None and acceptance.snapshot(worktree) != before:
+        acceptance.restore(worktree, before)
+        return replace(outcome, exit_code=None, error=QA_TESTS_CHANGED)
+    return outcome
 
 
 def _run(
