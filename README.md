@@ -93,26 +93,13 @@ These four screens come from real missions on free models, captured before the r
 
 ## Install
 
-### The installer
-
-The installer holds everything H.E.X needs to run: the desktop app, its Python backend and the Python it runs on. Two things it does not hold, and you need both: **Docker Desktop** (running), for the sandbox where generated code runs, and **Git**, because agents work in a git copy of your project. Install them yourself; the first screen of the app, **Set up this computer**, shows what is missing, links to each download (or, if Docker Desktop is installed but not running, opens it for you) and checks again every few seconds.
-
-**Getting it.** Installers for macOS (Apple Silicon and Intel, `.dmg`) and Windows (`.exe`) are built by the repository's **Build installers** workflow (GitHub Actions, started by hand), and each run keeps them as downloadable artifacts. The workflow has not been run yet, so no installer is published; until then, build one on your own computer with `npm run package` (see [Development](#development)).
-
-**First launch.** The builds are not signed with a paid certificate, so the system asks you to confirm once:
-
-- **macOS:** drag the app to **Applications**, then right-click it → **Open**, or use **System Settings → Privacy & Security → Open Anyway**. If macOS still refuses, run `xattr -dr com.apple.quarantine "/Applications/H.E.X Mind.app"` in Terminal.
-- **Windows:** on the SmartScreen warning, **More info → Run anyway**.
-
-The app starts its own backend on a random local port with a new access token each launch, and stops it when you quit. If the backend does not start, the app shows why, the end of its log, and a **Restart** button. Your data stays in `~/Library/Application Support/H.E.X Mind` on macOS (`%APPDATA%\H.E.X Mind` on Windows): the database (`data/hexmind.db`), the team's working copies, and `logs/backend.log`.
-
 ### From source
 
 You need four free tools:
 
 | Tool | Why | Get it |
 |---|---|---|
-| **Node.js 20.12+** | the desktop app | [nodejs.org](https://nodejs.org) |
+| **Node.js 22.12+** | the desktop app | [nodejs.org](https://nodejs.org) |
 | **Git** | agents work in a git copy of your project | [git-scm.com](https://git-scm.com/downloads) |
 | **uv** | runs the Python backend | [docs.astral.sh/uv](https://docs.astral.sh/uv/getting-started/installation/) |
 | **Docker Desktop** (running) | the sandbox | [docker.com](https://www.docker.com/products/docker-desktop/) |
@@ -129,6 +116,19 @@ npm start         # opens the app, which starts its own backend
 `npm run setup` is safe to run again. It never overwrites your `.env` and never prints a secret. There is no database to set up: the backend creates and migrates its SQLite file when it starts.
 
 **Add a model.** In the app: **Models & Keys → Connections**. Free keys from [Groq](https://console.groq.com) or [Google AI Studio](https://aistudio.google.com) are enough to start, though free plans have small limits that a long mission can reach; [Ollama](https://ollama.com) runs models on your own computer. Then open **Team models**, and under **Auto assignment** press **Apply**. Keys added here are stored in your operating system's key store, never in the repository.
+
+### The installer
+
+The installer holds everything H.E.X needs to run: the desktop app, its Python backend and the Python it runs on. Two things it does not hold, and you need both: **Docker Desktop** (running), for the sandbox where generated code runs, and **Git**, because agents work in a git copy of your project. Install them yourself; the first screen of the app, **Set up this computer**, shows what is missing, links to each download (or, if Docker Desktop is installed but not running, opens it for you) and checks again every few seconds.
+
+**Getting it.** After each change to `main`, GitHub builds new installers and posts them on the [Releases page](https://github.com/shreytiwari09/HEX-MIND/releases/latest): `.dmg` for Macs with Apple Silicon and `.exe` for Windows. These builds are automatic: **the Windows one is untested**, and on Apple Silicon only a build made by hand has been tried. There is no Intel Mac installer yet; use [From source](#from-source) there. If the page is empty, no build has succeeded yet: use [From source](#from-source). The app does not update itself, so to update, download the newest installer and install it over the old one. Your data is kept.
+
+**First launch.** The builds are not signed with a paid certificate, so the system asks you to confirm once:
+
+- **macOS:** drag the app to **Applications**, then right-click it → **Open**, or use **System Settings → Privacy & Security → Open Anyway**. If macOS still refuses, run `xattr -dr com.apple.quarantine "/Applications/H.E.X Mind.app"` in Terminal.
+- **Windows:** on the SmartScreen warning, **More info → Run anyway**.
+
+The app starts its own backend on a random local port with a new access token each launch, and stops it when you quit. If the backend does not start, the app shows why, the end of its log, and a **Restart** button. Your data stays in `~/Library/Application Support/H.E.X Mind` on macOS (`%APPDATA%\H.E.X Mind` on Windows): the database (`data/hexmind.db`), the team's working copies, and `logs/backend.log`.
 
 ## Your first mission
 
@@ -319,7 +319,7 @@ A November 2026 survey of 17 tools ([full report with sources](research_notes/Ag
 
 **Built:** phases P1 to P8 of the [PRD](PRD.md) (missions, team models with Auto, skills and plugins, observability, metrics, the evaluation harness), plus a live team view, a terminal into the project's sandbox, running web apps and command-line programs from chat, and one-click preparation and publishing to GitHub. Since then ([PRD](PRD.md) D89 to D94): one backend process with LangGraph agents and graphs (CrewAI and A2A removed), SQLite instead of PostgreSQL, project notes and memory instead of a vector database, an app that starts its own backend, an installer with Python bundled, and a report for every mission; then (D95) a new logo, true-black and light themes with Geist, drag-to-resize panels and a first-run setup checklist. The project has more than 1,100 backend tests and 441 desktop tests. Real missions ran end to end on free models before these changes (D65 to D77); a live mission from the installed app is the next check.
 
-**Known limits today:** Docker Desktop is required for the sandbox, and missions need Git, which H.E.X offers to set up. Builds are unsigned (macOS: an ad-hoc signature only), so the first launch needs a confirmation. Only the macOS Apple Silicon installer has been built and tried; the Intel Mac and Windows installers come from a workflow that has not been run yet, and Linux has no tried build. No experiment results exist yet, so there is no measurement showing that the team does better than a single agent. The single-agent comparison (E1) covers three of its six patterns, and E2, E3 and E6 cannot run yet; the routing labels for E6 were written by the assistant, not by people ([D85](PRD.md)).
+**Known limits today:** Docker Desktop is required for the sandbox, and missions need Git, which H.E.X offers to set up. Builds are unsigned (macOS: an ad-hoc signature only), so the first launch needs a confirmation. Only the macOS Apple Silicon installer has been tried; the Windows one is built automatically and untested, and there is no installer for Intel Macs or Linux. No experiment results exist yet, so there is no measurement showing that the team does better than a single agent. The single-agent comparison (E1) covers three of its six patterns, and E2, E3 and E6 cannot run yet; the routing labels for E6 were written by the assistant, not by people ([D85](PRD.md)).
 
 ### Future scope
 

@@ -34,7 +34,7 @@ function run(command, args, { quiet = false, cwd = root } = {}) {
 
 // ---------- 1. Tools ----------
 const [major, minor] = process.versions.node.split('.').map(Number)
-if (major < 20 || (major === 20 && minor < 12)) fail(`Node.js ${process.versions.node} is too old`, 'Install Node.js 20.12 or newer: https://nodejs.org')
+if (major < 22 || (major === 22 && minor < 12)) fail(`Node.js ${process.versions.node} is too old`, 'Install Node.js 22.12 or newer: https://nodejs.org')
 ok(`Node.js ${process.versions.node}`)
 if (!run('git', ['--version'], { quiet: true })) fail('Git is not installed', 'Install it from https://git-scm.com/downloads')
 ok('Git')

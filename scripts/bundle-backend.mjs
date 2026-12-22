@@ -21,6 +21,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -186,7 +187,8 @@ function main() {
   const started = Date.now()
   step(`Python ${PYTHON_VERSION} from uv`)
   run('uv', ['python', 'install', PYTHON_VERSION])
-  const source = findManagedInterpreter()
+  // The real folder: uv may return a link to it, and copying a link would ship only the link.
+  const source = realpathSync(findManagedInterpreter())
   console.log(`interpreter: ${source}`)
 
   step('Copy the interpreter')

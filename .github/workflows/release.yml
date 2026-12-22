@@ -1,14 +1,28 @@
-# Builds the installers (PRD D93). Run by hand: Actions, "Build installers", Run workflow.
-# Nothing is published: each job uploads its installer as a build artifact.
-# The builds are unsigned (macOS: ad-hoc signature only). The Windows and macOS (Intel) installers
-# have not been run by the owner yet; check them before sharing.
+# Builds the installers (PRD D93, D98) after every push to main that changes the app, and posts
+# them as the repository's latest release. Can also be run by hand: Actions, "Build installers".
+# The new release is posted first, then older ones are removed. The test suite is not run here;
+# only the type check and the bundle self-test are.
+# The builds are unsigned (macOS: ad-hoc signature only). No Intel macOS build: the locked
+# `cryptography` has no wheel for it. The Windows installer has not been tried by the owner yet.
 name: Build installers
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - apps/**
+      - scripts/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   installer:
@@ -19,12 +33,8 @@ jobs:
       matrix:
         include:
           - name: macOS (Apple Silicon)
-            os: macos-14
+            os: macos-15
             artifact: hex-mind-macos-arm64
-            files: apps/desktop/release/*.dmg
-          - name: macOS (Intel)
-            os: macos-15-intel
-            artifact: hex-mind-macos-x64
             files: apps/desktop/release/*.dmg
           - name: Windows
             os: windows-latest
@@ -40,9 +50,37 @@ jobs:
         with:
           version: 0.12.5
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run package
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+
+  publish:
+    name: Publish the latest release
+    needs: installer
+    # A failed Windows build does not hold back the macOS one.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Post the new release, then remove older ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls dist/*arm64.dmg  # without the macOS installer, keep the old release
+          tag="build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" dist/* --latest --target "$GITHUB_SHA" \
+            --title "Latest build" \
+            --notes "Built automatically from commit $GITHUB_SHA. These files have not been tried by hand; on Apple Silicon, a build made the same way on the owner's Mac has. The Windows build is untested."
+          gh release list --limit 100 --json tagName --jq '.[].tagName' \
+            | { grep '^build-' || true; } | { grep -vxF "$tag" || true; } \
+            | while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
