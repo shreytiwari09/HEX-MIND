@@ -92,6 +92,7 @@ export interface Need {
     | 'persona_budget_reached'
     | 'milestone_failed'
     | 'validator_unavailable'
+    | 'security_unproven'
   summary: string
   evidence: Record<string, unknown>
   options: string[]
@@ -173,6 +174,8 @@ export interface ValidatorFinding {
   severity: 'info' | 'minor' | 'major' | 'critical'
   message: string
   evidence: string | null
+  /** The security reviewer called it critical but could not prove it: the user decides. */
+  needs_decision?: boolean
 }
 
 export interface ValidatorReportView {
@@ -224,6 +227,8 @@ export interface ScopingSession {
   status: 'asking' | 'planned' | 'started' | 'abandoned'
   messages: ScopingMessage[]
   plan: MissionPlanDoc | null
+  /** Whether the security reviewer is in the plan and why; null when the plan does not say. */
+  security_note?: string | null
   prd: string | null
   /** Why the last PM turn gave no usable answer, if it did not. */
   error: string | null

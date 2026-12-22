@@ -36,6 +36,7 @@ from app.events.log import EventType, append_event
 from app.guardrails.injection import mark
 from app.missions import service
 from app.missions.models import MissionPlan
+from app.missions.security_need import SECURITY, note_hand_edit, place_security
 from app.orchestration.graph import run_agent, structured_call
 from app.orchestration.services import Services
 from app.providers.assignments import route_for
@@ -151,11 +152,19 @@ EXAMPLE = {
     "prd": "# Todo app\n\n## Who it is for\n...\n## Must-haves\n...\n## Out of scope\n...",
     "plan": {
         "title": "Todo app",
+        # The careful answers on purpose: a model that copies the example gets the reviewer.
+        "exposure": {
+            "audience": "unknown",
+            "logins": None,
+            "personal_data": None,
+            "payments": None,
+            "requested": None,
+        },
         "milestones": [
             {
                 "id": "m1-foundation",
                 "title": "Foundation",
-                "validators": ["code-reviewer", "security"],
+                "validators": ["code-reviewer"],
                 "features": [
                     {
                         "id": "run-contract",
@@ -209,6 +218,29 @@ def research_section(notes: str) -> str:
     )
 
 
+def current_plan_section(plan: MissionPlan | None) -> str:
+    """The plan as it stands (the PM's last one with the user's edits), in short, so that a new
+    answer changes what the user asked for and nothing else. Without `security`: the app adds it."""
+    if plan is None:
+        return ""
+    lines = [f"Your current plan, with the user's own edits: {plan.title}"]
+    for m in plan.milestones:
+        checks = ", ".join(v for v in m.validators if v != SECURITY) or "none"
+        lines.append(f"- {m.id}: {m.title} (checked by: {checks})")
+        lines += [f"  - {f.id} ({f.persona}): {f.title}" for f in m.features]
+    lines += [
+        f"- {c.id} [{c.how}] {c.text}" + (f" ({c.feature})" if c.feature else "")
+        for c in plan.validation_contract
+    ]
+    if plan.exposure is not None:
+        lines.append(f"exposure: {json.dumps(plan.exposure.model_dump(exclude={'earlier'}))}")
+    lines.append(
+        "Change only what the user asks for. Keep every fact in exposure as it is unless the user "
+        "said something that changes it; a new look or feature name does not."
+    )
+    return "\n" + "\n".join(lines) + "\n"
+
+
 def pm_skills(registry: SkillRegistry, persona: Persona | None = None) -> str:
     """The PM's own skills, in full: scoping has no tools to load them with, and they hold the
     strategy (how to interview, write the PRD, decompose features; PRD §11.5)."""
@@ -224,6 +256,7 @@ def pm_prompt(
     skills: str = "",
     persona: Persona | None = None,
     notes: str = "",
+    current: MissionPlan | None = None,
 ) -> str:
     persona = persona or get_persona(PM)
     transcript = "\n\n".join(
@@ -239,9 +272,10 @@ def pm_prompt(
         "You have asked enough: propose the plan now, making sensible assumptions and listing "
         "them in the PRD."
         if must_plan
-        else "If something important is unclear (who uses it, must-have features, look and "
-        "feel, login, data), ask up to 4 short, specific questions and no plan. Otherwise, or "
-        "if the user asks you to go ahead, propose the plan."
+        else "If something important is unclear (who will use it: just them, a few people or the "
+        "public; whether it handles logins, personal data or payments; must-have features; look "
+        "and feel), ask up to 4 short, specific questions and no plan. Otherwise, or if the user "
+        "asks you to go ahead, propose the plan."
     )
     return f"""{persona.instructions.strip()}
 
@@ -258,7 +292,7 @@ The team:
 {research_section(notes)}
 Conversation so far:
 {transcript or "(none yet)"}
-
+{current_plan_section(current)}
 {decide}
 
 How to plan:
@@ -279,10 +313,14 @@ How to plan:
   parameters, file names, data formats or example values, copy them word for word into the
   feature's description and expected behavior and into the validation criteria that check them.
   The builders and QA see only the plan, so anything you leave out they will invent.
-- Validators: code-reviewer on every milestone. Add security only to a milestone that handles
-  logins, secrets, user input, files or the network (a pure calculation module does not need it),
-  and qa where the validation contract has unit test or api test criteria for that milestone's
-  features. Each validator is several more model calls.
+- exposure: audience is "just me", "a few people", "public" or "unknown"; logins, personal_data
+  (about anyone: names, contact details, health, location, ...) and payments are true, false or
+  null. Use only what the user said or the idea makes plain. Never guess: "unknown" and null are
+  right answers, and never a reason for an extra round of questions. requested is true when the
+  user asked for a security review, false when they took that back, otherwise null.
+- Validators: code-reviewer on every milestone, and qa where the validation contract has unit test
+  or api test criteria for that milestone's features. Do not list security: the app adds it from
+  exposure (when the user asks for it, set requested). Each validator is several more model calls.
 - The validation contract states checkable behaviour from the user's point of view; "how" is
   one of: unit test, api test, browser, typecheck, security review.
 - prd: plain-language markdown: who it is for, must-haves, out of scope, assumptions.
@@ -306,6 +344,7 @@ async def pm_turn(
     must_plan: bool,
     variant: Variant | None = None,
     research_notes: dict[str, Any] | None = None,
+    current: MissionPlan | None = None,
 ) -> tuple[PmTurn, str | None]:
     """Ask the PM. Returns (turn, error): `error` says why there is no usable answer (no
     provider, or no valid answer after one repair)."""
@@ -333,6 +372,7 @@ async def pm_turn(
         await run_in_threadpool(pm_skills, registry, pm),
         pm,
         research.notes_for_pm(research_notes),
+        current,
     )
     hub = TelemetryHub(services, run_id)
     result = await run_agent(
@@ -361,6 +401,13 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _current_plan(scoping: ScopingSession) -> MissionPlan | None:
+    try:
+        return MissionPlan.model_validate(scoping.plan) if scoping.plan else None
+    except ValidationError:  # a stored plan the rules no longer accept
+        return None
+
+
 async def _ask_pm(services: Services, scoping: ScopingSession, workspace: Path) -> None:
     """Run one PM turn for `scoping` and record it (in the caller's transaction)."""
     asked = sum(1 for m in scoping.messages if m["role"] == "pm" and m.get("questions"))
@@ -368,6 +415,7 @@ async def _ask_pm(services: Services, scoping: ScopingSession, workspace: Path) 
         variant = await variants.get(session, scoping.variant_id)
         memory = await load_project_memory(session, scoping.project_id)
     context = await run_in_threadpool(project_context, workspace, memory)
+    current = _current_plan(scoping)
     turn, error = await pm_turn(
         services,
         scoping.run_id,
@@ -377,6 +425,7 @@ async def _ask_pm(services: Services, scoping: ScopingSession, workspace: Path) 
         must_plan=asked >= MAX_QUESTION_TURNS,
         variant=variant,
         research_notes=scoping.research_notes,
+        current=current,
     )
     if error is not None:
         scoping.error = error
@@ -387,7 +436,9 @@ async def _ask_pm(services: Services, scoping: ScopingSession, workspace: Path) 
         entry["questions"] = turn.questions
     scoping.messages = [*scoping.messages, entry]
     if turn.plan is not None:
-        scoping.plan = turn.plan.model_dump(mode="json", exclude=_RUNTIME_FIELDS)
+        said = [scoping.idea, *(m["content"] for m in scoping.messages if m["role"] == "user")]
+        plan = place_security(turn.plan, current, said)
+        scoping.plan = plan.model_dump(mode="json", exclude=_RUNTIME_FIELDS)
         scoping.prd = turn.prd
         scoping.status = "planned"
 
@@ -495,6 +546,7 @@ async def edit_plan(
     """The user's edits to the plan, validated like any plan."""
     scoping, _ = await _load(session, scoping_id)
     _open(scoping)
+    plan = note_hand_edit(plan, _current_plan(scoping))
     scoping.plan = plan.model_dump(mode="json", exclude=_RUNTIME_FIELDS)
     scoping.prd = prd
     scoping.budget_usd = budget_usd

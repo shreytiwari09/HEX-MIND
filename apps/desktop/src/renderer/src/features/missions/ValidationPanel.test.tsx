@@ -69,6 +69,18 @@ describe('ValidationPanel', () => {
     expect(await screen.findByText('Could not check')).toBeInTheDocument()
   })
 
+  it('shows a critical security problem nobody proved as yours to decide, not as unchecked', async () => {
+    const finding = {
+      feature_id: null, file: null, line: null, severity: 'minor' as const, evidence: null,
+      message: 'passwords can be stolen', needs_decision: true
+    }
+    render(<ValidationPanel api={api([{ ...REPORTS[1], findings: [finding] }])} missionId="m1" refreshKey="a" />)
+
+    expect(await screen.findByText('Needs your decision')).toBeInTheDocument()
+    expect(screen.getByText('critical, not proven')).toBeInTheDocument()
+    expect(screen.queryByText('Could not check')).not.toBeInTheDocument()
+  })
+
   it('explains the empty state, fetches again for a new key, and survives a bad answer or an error', async () => {
     const client = api([])
     const { rerender } = render(<ValidationPanel api={client} missionId="m1" refreshKey="a" />)

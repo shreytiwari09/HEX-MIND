@@ -15,6 +15,8 @@ description: Split a product into milestones and small, checkable features.
 - Write the validation contract in the user's terms (`VC-1`, `VC-2`, ...), each tied to a feature
   and marked with how it is checked: unit test, api test, browser, typecheck or security review.
 - Size the plan to the task: a small task is one or two milestones and one to three features, and a
-  module and its tests are one feature. Put `code-reviewer` on every milestone, `security` only where the
-  milestone handles logins, secrets, user input, files or the network, and `qa` where there are unit or
-  api criteria. Every extra milestone, feature or validator costs many model calls.
+  module and its tests are one feature. Put `code-reviewer` on every milestone and `qa` where
+  there are unit or api criteria; the app adds `security` itself from the plan's `exposure`
+  (`requested` when the user asked for a security review) and for security review criteria, so mark
+  a criterion that way only when it needs one. Every extra milestone, feature or validator costs
+  many model calls.

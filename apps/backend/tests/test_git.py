@@ -100,10 +100,10 @@ def _checkpoint(root: Path, files: dict[str, str], message: str) -> str:
     return git.commit_all(root, message)
 
 
-def test_feature_diff_covers_the_first_build_and_the_redo_but_not_other_features(
+def test_changes_diff_covers_the_first_build_and_the_redo_but_not_other_features(
     repo: Path,
 ) -> None:
-    _checkpoint(
+    first = _checkpoint(
         repo,
         {"calc.py": "def add(a, b): return a + b\n", "tests/test_calc.py": "t1\n"},
         "f1: Calculator",
@@ -114,7 +114,7 @@ def test_feature_diff_covers_the_first_build_and_the_redo_but_not_other_features
         repo, {"calc.py": "def add(a: int, b: int) -> int: return a + b\n"}, "f1: Calculator"
     )
 
-    text = git.feature_diff(repo, redo, "f1")
+    text = git.changes_diff(repo, [first, redo])
 
     assert "calc.py" in text and "tests/test_calc.py" in text  # the original work
     assert "+def add(a: int, b: int)" in text  # the whole change, redo included
@@ -124,9 +124,9 @@ def test_feature_diff_covers_the_first_build_and_the_redo_but_not_other_features
     assert "tests/test_calc.py" not in git.commit_diff(repo, redo)
 
 
-def test_feature_diff_falls_back_to_the_commit_when_there_is_one_checkpoint(repo: Path) -> None:
+def test_changes_diff_of_one_commit_is_that_commit(repo: Path) -> None:
     only = _checkpoint(repo, {"a.py": "a\n"}, "f1: One")
-    assert git.feature_diff(repo, only, "f1") == git.commit_diff(repo, only)
+    assert git.changes_diff(repo, [only]) == git.commit_diff(repo, only)
 
 
 def test_concurrent_index_writes_on_one_worktree_all_succeed(repo: Path) -> None:

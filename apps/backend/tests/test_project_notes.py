@@ -188,7 +188,11 @@ async def test_the_validators_prompts_carry_it(
 
     monkeypatch.setattr(validators, "project_memory_for_run", no_memory)
     vc = SimpleNamespace(
-        worktree=tmp_path, variant=None, services=SimpleNamespace(sessionmaker=None), run_id=None
+        worktree=tmp_path,
+        variant=None,
+        services=SimpleNamespace(sessionmaker=None),
+        run_id=None,
+        criteria=[],
     )
     snap = validators.FeatureSnap("f1", "Feature", "backend", ["it works"], "abc123")
 

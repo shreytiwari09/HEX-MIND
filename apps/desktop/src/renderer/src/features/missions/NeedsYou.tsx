@@ -18,7 +18,8 @@ const KIND_TITLE: Record<Need['kind'], string> = {
   budget_reached: 'The budget is used up',
   persona_budget_reached: 'A persona reached its budget',
   milestone_failed: 'A milestone did not pass validation',
-  validator_unavailable: 'A validator could not check the milestone'
+  validator_unavailable: 'A validator could not check the milestone',
+  security_unproven: 'A possible security problem needs your decision'
 }
 
 interface Props {

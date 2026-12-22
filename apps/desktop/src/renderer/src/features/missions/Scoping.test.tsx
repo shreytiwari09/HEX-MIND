@@ -159,6 +159,22 @@ describe('answering and reviewing the plan', () => {
     expect(screen.getByLabelText('Ask the PM to change the plan')).toBeInTheDocument()
   })
 
+  it('says whether the security reviewer was left out and why, when the plan knows', async () => {
+    const note = 'Security reviewer left out: only just you will use it.'
+    await startIdea(makeApi({ '/scoping': planned({ security_note: note }) }))
+
+    expect(within(await screen.findByRole('region', { name: 'Plan' })).getByText(note)).toBeInTheDocument()
+  })
+
+  it('says a milestone without validators still gets the automatic secret scan', async () => {
+    const plan = { ...PLAN, milestones: [{ ...PLAN.milestones[0], validators: [] }] }
+    await startIdea(makeApi({ '/scoping': planned({ plan }) }))
+
+    const review = await screen.findByRole('region', { name: 'Plan' })
+    expect(within(review).getByText(/checked by the automatic secret scan only/)).toBeInTheDocument()
+    expect(within(review).queryByText(/nobody/)).toBeNull()
+  })
+
   it('creates the mission only from a saved plan, and opens it', async () => {
     const created = mission({ status: 'awaiting_approval' })
     const api = makeApi({

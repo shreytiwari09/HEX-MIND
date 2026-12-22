@@ -13,6 +13,10 @@ interface Props {
 const VERDICT_LABEL = { pass: 'Passed', fail: 'Found problems', needs_user: 'Could not check' } as const
 const VERDICT_TONE = { pass: 'success', fail: 'danger', needs_user: 'warning' } as const
 
+/** It did check, and left a critical problem it could not prove to the user. */
+const undecided = (report: ValidatorReportView): boolean =>
+  report.verdict === 'needs_user' && report.findings.some((finding) => finding.needs_decision)
+
 /**
  * What the validators found at the end of each milestone (PRD §8.5). "Could not check" is shown as
  * what it is: nothing was verified, and the milestone is not marked as passed.
@@ -61,7 +65,7 @@ export function ValidationPanel({ api, missionId, refreshKey }: Props) {
             </span>
             <span className="status-pill" data-tone={VERDICT_TONE[report.verdict]}>
               <span className="status-dot" aria-hidden="true" />
-              {VERDICT_LABEL[report.verdict]}
+              {undecided(report) ? 'Needs your decision' : VERDICT_LABEL[report.verdict]}
             </span>
           </div>
           {report.commands.length > 0 && (
@@ -78,7 +82,9 @@ export function ValidationPanel({ api, missionId, refreshKey }: Props) {
             <ul className="validation__findings" aria-label="Findings">
               {report.findings.map((finding, index) => (
                 <li key={index} data-severity={finding.severity}>
-                  <span className="validation__severity">{finding.severity}</span>
+                  <span className="validation__severity">
+                    {finding.needs_decision ? 'critical, not proven' : finding.severity}
+                  </span>
                   {finding.file && (
                     <code>
                       {finding.file}

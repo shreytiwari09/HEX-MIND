@@ -212,13 +212,17 @@ function PlanReview({
       </label>
 
       <h4>Milestones and features</h4>
+      {session.security_note && <p className="mission__muted">{session.security_note}</p>}
       <ol className="plan-review__milestones">
         {plan.milestones.map((milestone) => (
           <li key={milestone.id}>
             <strong>{milestone.title}</strong>
             <span className="mission__muted">
               {' '}
-              · checked by {milestone.validators.length > 0 ? milestone.validators.join(', ') : 'nobody'}
+              · checked by{' '}
+              {milestone.validators.length > 0
+                ? milestone.validators.join(', ')
+                : 'the automatic secret scan only'}
             </span>
             <ul>
               {milestone.features.map((feature) => (

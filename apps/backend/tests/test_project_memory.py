@@ -401,7 +401,11 @@ async def test_the_validators_prompts_carry_the_projects_memory(
     monkeypatch.setattr(validators.git, "commit_diff", lambda worktree, commit: diff)
     monkeypatch.setattr(validators.git, "parent_of", lambda worktree, commit: None)
     vc = SimpleNamespace(
-        worktree=tmp_path, variant=None, services=app.state.services, run_id=mission.run_id
+        worktree=tmp_path,
+        variant=None,
+        services=app.state.services,
+        run_id=mission.run_id,
+        criteria=[],
     )
     snap = validators.FeatureSnap("f1", "Feature", "backend", ["it works"], "abc123")
 

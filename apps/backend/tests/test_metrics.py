@@ -290,6 +290,16 @@ async def test_validator_catch_rate_counts_found_then_fixed_and_admits_what_it_c
         1,
     )
     assert validators["catch_rate"] == 0.5
+
+    async with app.state.sessionmaker.begin() as session:  # checked, and left to the user
+        session.add(
+            ValidatorReportRow(
+                mission_id=mission_id, milestone_id=m2.id, validator="security", round=1,
+                verdict="needs_user", data={"findings": [{"needs_decision": True}]},
+            )
+        )  # fmt: skip
+    validators = (await metrics(client, mission_id=mission["id"]))["validators"]
+    assert (validators["checks"], validators["unavailable"]) == (5, 1)
     assert validators["false_positive_rate"] is None  # no ground truth in the record: not measured
 
 

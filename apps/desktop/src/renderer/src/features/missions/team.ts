@@ -39,7 +39,8 @@ export const PERSONA_NAMES: Record<string, string> = {
   devops: 'DevOps',
   qa: 'QA',
   'code-reviewer': 'Reviewer',
-  security: 'Security'
+  security: 'Security',
+  'secret-scan': 'Secret scan'
 }
 
 /** Infrastructure ids: their events belong to whoever is working at that moment. A mission is a

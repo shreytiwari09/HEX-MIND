@@ -13,14 +13,15 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
-from app.agents.roles import ReviewFinding, ReviewResult
+from app.agents.roles import EvidenceFinding, EvidenceReview
 from app.context.redact import find_secrets
 from app.db.models import HandoffRow, Milestone, ValidatorReportRow
 from app.events.log import list_events
+from app.missions import validators
 from app.missions.models import Finding
 from app.missions.validators import (
     VALIDATORS,
-    _findings_from,
+    _claims,
     _verdict,
     added_lines,
     changed_files,
@@ -81,20 +82,39 @@ def test_secret_kinds_are_named_without_repeating_the_secret() -> None:
     assert find_secrets("const total = items.length") == []
 
 
-def test_a_request_for_changes_can_never_be_lost_and_unavailable_never_passes() -> None:
-    asked = ReviewResult(verdict="changes_requested", summary="Handle the empty title.")
-    minor = ReviewResult(
-        verdict="changes_requested",
-        findings=[ReviewFinding(file="a.js", line=3, severity="minor", message="style")],
-    )
-    clean = ReviewResult(verdict="approved")
+def test_in_source_code_only_a_literal_is_a_hard_coded_secret() -> None:
+    # The scan runs on every milestone, so the fix it asks for (read it from the environment) and
+    # everyday code about tokens must not block.
+    for line in (
+        "const apiKey = process.env.API_KEY",
+        "const tokens = tokenize(input)",
+        "password: string;",
+        "password = request.form['password']",
+    ):
+        assert find_secrets(line, code=True) == [], line
+    for line in (
+        'const apiKey = "hunter2hunter2"',
+        "password: str = 'hunter2hunter2'",
+        "connect(password='hunter2hunter2')",
+        "const token: string = `hunter2hunter2`",
+    ):
+        assert find_secrets(line, code=True) == ["a hard-coded secret value"], line
+    assert find_secrets(f"use {SECRET}", code=True) == ["a provider API key"]
 
-    from_summary = _findings_from(asked, "todo-model")
-    assert [(f.severity, f.feature_id, f.message) for f in from_summary] == [
-        ("major", "todo-model", "Handle the empty title.")
+
+def test_a_request_for_changes_can_never_be_lost_and_unavailable_never_passes() -> None:
+    asked = EvidenceReview(verdict="changes_requested", summary="Handle the empty title.")
+    minor = EvidenceReview(
+        verdict="changes_requested",
+        findings=[EvidenceFinding(file="a.js", line=3, severity="minor", message="style")],
+    )
+    clean = EvidenceReview(verdict="approved")
+
+    assert [(c.severity, c.message) for c in _claims(asked)] == [
+        ("major", "Handle the empty title.")
     ]
-    assert [f.severity for f in _findings_from(minor, None)] == ["minor", "major"]
-    assert _findings_from(clean, None) == []
+    assert [c.severity for c in _claims(minor)] == ["minor", "major"]
+    assert _claims(clean) == []
 
     assert _verdict([Finding(severity="major", message="x")], unavailable=False) == "fail"
     assert _verdict([Finding(severity="major", message="x")], unavailable=True) == "fail"
@@ -142,6 +162,9 @@ class Validators:
             raise ProviderError("model unavailable", retryable=False)
         prompt = "\n".join(m.content or "" for m in request.messages)
         counts = self.__dict__.setdefault("counts", {})
+        if "could not be verified" in prompt:  # asked for evidence: this reviewer has none
+            self.seen.append("evidence")
+            return Completion(content=json.dumps({"citations": []}))
         if "for security problems" in prompt:
             self.seen.append("security")
             verdict = self._next(self.security, "security", counts)
@@ -270,6 +293,33 @@ async def test_findings_go_back_to_the_builder_and_the_milestone_is_checked_agai
 
 
 @needs_docker
+async def test_a_complaint_nothing_supports_is_shown_but_does_not_send_good_work_back(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path
+) -> None:
+    script = Script()
+    play = Validators(script)
+    play.feature_reviews["Todo model"] = [
+        request_changes("the lint check must run the tests", file="package.json")
+    ]
+    use_adapter(app, ScriptedAdapter(play))
+    mission = await new_mission(client, repo, plan_with_validators(["code-reviewer"]))
+
+    await approve(client, mission)
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "completed"
+    assert play.seen.count("evidence") == 1
+    [report] = [
+        r for r in await reports(app, mission["id"]) if r.data["milestone_id"] == "m1-model"
+    ]
+    assert (report.round, report.verdict) == (1, "pass")  # no fix round
+    [finding] = report.data["findings"]
+    assert finding["severity"] == "minor"
+    assert "the lint check must run the tests" in finding["message"]
+    assert "package.json is not in the diff" in finding["message"]
+
+
+@needs_docker
 async def test_a_committed_secret_is_found_without_a_model_and_is_never_repeated(
     app: FastAPI, client: httpx.AsyncClient, repo: Path
 ) -> None:
@@ -293,7 +343,9 @@ async def test_a_committed_secret_is_found_without_a_model_and_is_never_repeated
     await finish(app)
 
     assert (await load(app, mission["id"]))[0].status == "completed"
-    first = next(r for r in await reports(app, mission["id"]) if r.round == 1)
+    stored = await reports(app, mission["id"])
+    assert {r.validator for r in stored} == {"security"}  # not reported a second time by the scan
+    first = next(r for r in stored if r.round == 1)
     assert first.verdict == "fail"
     [secret] = [f for f in first.data["findings"] if f["severity"] == "critical"]
     assert (secret["file"], secret["line"]) == ("src/config.js", 1)
@@ -301,6 +353,98 @@ async def test_a_committed_secret_is_found_without_a_model_and_is_never_repeated
     assert SECRET not in json.dumps(first.data)  # the report never repeats the secret
     assert "src/config.js:1" in script.prompts["Todo model"][-1]
     assert SECRET not in script.prompts["Todo model"][-1]
+
+
+def leaking_script(fix: list[tuple[str, str]]) -> Script:
+    """The first milestone commits a key; `fix` is what the builder does when told about it."""
+    leak = ("src/config.js", f'const key = "{SECRET}"\nmodule.exports = key\n')
+    return Script(
+        {
+            ("Todo model", 0): [*GOOD["Todo model"], leak],
+            ("Todo model", 1): fix,
+            ("Filter helper", 0): GOOD["Filter helper"],
+        }
+    )
+
+
+CLEAN_CONFIG = [("src/config.js", "module.exports = process.env.API_KEY\n")]
+
+
+@needs_docker
+@pytest.mark.parametrize("listed", [[], ["code-reviewer"]])
+async def test_a_leaked_secret_blocks_a_milestone_without_the_security_reviewer(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path, listed: list[str]
+) -> None:
+    script = leaking_script(CLEAN_CONFIG)
+    play = Validators(script)
+    use_adapter(app, ScriptedAdapter(play))
+    mission = await new_mission(client, repo, plan_with_validators(listed))
+
+    await approve(client, mission)
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "completed"
+    stored = await reports(app, mission["id"])
+    scans = [r for r in stored if r.validator == "secret-scan"]
+    # Found, sent back, checked again; the clean second milestone adds no report.
+    assert [(r.data["milestone_id"], r.round, r.verdict) for r in scans] == [
+        ("m1-model", 1, "fail"),
+        ("m1-model", 2, "pass"),
+    ]
+    [secret] = scans[0].data["findings"]
+    assert (secret["file"], secret["line"], secret["severity"]) == ("src/config.js", 1, "critical")
+    assert "[secret-scan, critical] src/config.js:1" in script.prompts["Todo model"][-1]
+    assert SECRET not in json.dumps(scans[0].data) + script.prompts["Todo model"][-1]
+    assert "security" not in play.seen  # no reviewer model was asked
+    # "passed" is only for milestones a listed validator passed.
+    expected = "passed" if listed else "completed"
+    assert set((await milestone_statuses(app)).values()) == {expected}
+    # The scan reports only what it finds, so it stays out of the validators' catch rate.
+    metrics = await client.get("/api/metrics", params={"mission_id": mission["id"]})
+    assert metrics.json()["validators"]["checks"] == 2 * len(listed)
+
+
+@needs_docker
+@pytest.mark.parametrize("listed", [[], ["security"]])
+async def test_a_secret_the_builder_leaves_in_place_never_passes(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path, listed: list[str]
+) -> None:
+    # The rework changes another file: the second round must look at the whole milestone again.
+    script = leaking_script([("src/todos.js", TODOS_JS + "// looked at it\n")])
+    use_adapter(app, ScriptedAdapter(Validators(script)))
+    mission = await new_mission(client, repo, plan_with_validators(listed))
+
+    await approve(client, mission)
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "needs_user"
+    name = listed[0] if listed else "secret-scan"
+    stored = await reports(app, mission["id"])
+    assert [(r.validator, r.round, r.verdict) for r in stored] == [
+        (name, 1, "fail"),
+        (name, 2, "fail"),
+    ]
+    [need] = await needs(app, mission["id"])
+    assert need.kind == "milestone_failed"
+
+
+@needs_docker
+async def test_a_secret_scan_that_cannot_run_is_never_a_pass(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any) -> str:
+        raise RuntimeError("git failed")
+
+    monkeypatch.setattr(validators.git, "changes_diff", broken)
+    use_adapter(app, ScriptedAdapter(Validators(Script())))
+    mission = await new_mission(client, repo, plan_with_validators([]))
+
+    await approve(client, mission)
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "needs_user"
+    [need] = await needs(app, mission["id"])
+    assert need.kind == "validator_unavailable" and "secret-scan" in need.summary
 
 
 @needs_docker
@@ -343,6 +487,40 @@ async def test_a_failing_project_check_is_evidence_from_the_sandbox_and_two_fail
     await finish(app)
     assert (await load(app, mission["id"]))[0].status == "needs_user"  # m2 fails the same lint
     assert (await milestone_statuses(app))["m1-model"] == "accepted"
+
+
+@needs_docker
+@pytest.mark.parametrize("action", ["retry", "accept"])
+async def test_an_unproven_critical_security_problem_pauses_the_mission_for_the_user(
+    app: FastAPI, client: httpx.AsyncClient, repo: Path, action: str
+) -> None:
+    play = Validators(Script())
+    play.security = [
+        request_changes("passwords can be stolen", file="src/none.js", severity="critical"),
+        {"verdict": "approved"},
+    ]
+    use_adapter(app, ScriptedAdapter(play))
+    mission = await new_mission(client, repo, plan_with_validators(["security"]))
+
+    await approve(client, mission)
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "needs_user"
+    assert (await milestone_statuses(app))["m1-model"] == "completed"  # not "passed"
+    [report] = await reports(app, mission["id"])
+    assert (report.round, report.verdict) == (1, "needs_user")  # no fix round
+    [need] = await needs(app, mission["id"])
+    assert (need.kind, need.options) == ("security_unproven", ["retry", "accept", "stop"])
+    assert "could not prove" in need.summary and "could not check" not in need.summary
+    assert "passwords can be stolen" in need.evidence["findings"][0]
+
+    answered = await client.post(f"/api/needs/{need.id}/answer", json={"action": action})
+    assert answered.status_code == 200, answered.text
+    await finish(app)
+
+    assert (await load(app, mission["id"]))[0].status == "completed"
+    expected = "passed" if action == "retry" else "accepted"
+    assert (await milestone_statuses(app))["m1-model"] == expected
 
 
 @needs_docker

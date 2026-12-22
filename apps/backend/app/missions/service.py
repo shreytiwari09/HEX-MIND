@@ -248,7 +248,10 @@ NEED_ACTIONS: dict[str, tuple[str, ...]] = {
     # retry: validate again; accept: go on without a pass (recorded as "accepted").
     "milestone_failed": ("retry", "accept", "stop"),
     "validator_unavailable": ("retry", "accept", "stop"),
+    "security_unproven": ("retry", "accept", "stop"),
 }
+# Needs about a whole milestone's validation: answered with retry or accept on the milestone.
+VALIDATION_NEEDS = ("milestone_failed", "validator_unavailable", "security_unproven")
 WARN_AT = Decimal("0.8")  # PRD §8.6: a warning at 80% of a budget
 OPEN_STATES = ("awaiting_approval", "running", "paused", "needs_user")
 
@@ -301,9 +304,10 @@ async def _mission_status_event(
 
 
 async def set_feature(
-    session: AsyncSession, mission: Mission, row: FeatureRow, status: str
+    session: AsyncSession, mission: Mission, row: FeatureRow, status: str, *, chat: bool = True
 ) -> None:
-    """Set a feature's status and record it, with its attempts and checkpoint as they are now."""
+    """Set a feature's status and record it, with its attempts and checkpoint as they are now, and
+    say so in the chat unless `chat` is off."""
     row.status = status
     await append_event(
         session,
@@ -319,7 +323,7 @@ async def set_feature(
         },
     )
     text = chat_updates.feature_text(row.title, row.persona_id, status, row.attempts)
-    if text is not None:
+    if chat and text is not None:
         await chat_updates.post(session, mission, text, {"feature_id": row.key, "status": status})
 
 
@@ -521,7 +525,7 @@ async def answer_need(
         target = "cancelled"
     else:
         target = "running"
-        if need.kind in ("milestone_failed", "validator_unavailable"):
+        if need.kind in VALIDATION_NEEDS:
             milestone = await session.scalar(
                 select(Milestone).where(
                     Milestone.mission_id == mission.id,

@@ -43,6 +43,33 @@ class ReviewResult(BaseModel):
     summary: str = ""
 
 
+class Citation(BaseModel):
+    """What a mission reviewer points at; code verifies it (`missions.evidence`)."""
+
+    file: str | None = None
+    line: int | None = None
+    quote: str | None = None
+    check: str | None = None
+
+
+class NumberedCitation(Citation):
+    finding: int
+
+
+class CitationAnswer(BaseModel):
+    citations: list[NumberedCitation]
+
+
+class EvidenceFinding(ReviewFinding, Citation):
+    pass
+
+
+class EvidenceReview(ReviewResult):
+    """A mission reviewer's answer. The chat run's reviewer keeps the plain `ReviewResult`."""
+
+    findings: list[EvidenceFinding] = Field(default_factory=list)  # type: ignore[assignment]
+
+
 class OutputError(ValueError):
     pass
 
@@ -117,6 +144,18 @@ CODER_SYSTEM = (
 PLAN_SCHEMA = json.dumps(Plan.model_json_schema()["$defs"]["PlannedTask"]["properties"])
 REVIEW_SCHEMA = '{"verdict": "approved|changes_requested|blocked", "findings": [{"file": "...", "line": 1, "severity": "minor|major|critical", "message": "..."}], "summary": "..."}'  # noqa: E501
 
+EVIDENCE_SCHEMA = '{"verdict": "approved|changes_requested|blocked", "findings": [{"file": "...", "line": 1, "quote": "...", "check": null, "severity": "minor|major|critical", "message": "..."}], "summary": "..."}'  # noqa: E501
+CITATION_SCHEMA = (
+    '{"citations": [{"finding": 1, "file": "...", "line": 1, "quote": "...", "check": null}]}'
+)
+EVIDENCE_RULES = """Evidence: a major or critical finding blocks the work only if a program can
+verify what it cites. For each one give either
+- "file", "line" and "quote": one line of code copied exactly from the diff above. For a removed
+  line, quote the removed line. For something missing (a test, a check), quote the line in the
+  diff that needs it; or
+- "check": the name of a check that FAILED in the check results above, if there are any.
+Never cite a check that passed or code the diff does not show."""
+
 
 def _with_notes(instructions: str) -> str:
     """The project's instructions block (see `context.project_notes`) as a prompt section; empty
@@ -164,8 +203,11 @@ Your final answer: a short summary of what you changed and the final check resul
 
 
 def reviewer_prompt(
-    *, title: str, criteria: list[str], diff: str, check_summary: str, instructions: str = ""
-) -> str:
+    *, title: str, criteria: list[str], diff: str, check_summary: str, instructions: str = "",
+    evidence: bool = False,
+) -> str:  # fmt: skip
+    """`evidence`: ask for citations code can verify (missions only: the chat run checks none)."""
+    rules, schema = (EVIDENCE_RULES + "\n", EVIDENCE_SCHEMA) if evidence else ("", REVIEW_SCHEMA)
     return f"""You are a strict but fair code reviewer. You check correctness, edge cases, tests
 and coding standards, and cite files and lines. You only request changes for real problems.
 
@@ -188,7 +230,31 @@ The diff is the whole change for this task:
 ```
 {_with_notes(instructions)}
 Judge the diff against the acceptance criteria. Approve only if every criterion is met and
-the checks pass. Your final answer must be only a JSON object: {REVIEW_SCHEMA}"""
+the checks pass. {rules}Your final answer must be only a JSON object: {schema}"""
+
+
+def evidence_prompt(*, claims: list[str], reasons: list[str], diff: str, failed: list[str]) -> str:
+    """The one question a mission reviewer gets when nothing it cites could be verified."""
+    numbered = "\n".join(
+        f"{n}. {claim}\n   Not verified: {reason}."
+        for n, (claim, reason) in enumerate(zip(claims, reasons, strict=True), 1)
+    )
+    return f"""You reviewed the change below and asked for changes, but what your findings cite
+could not be verified.
+
+Your findings:
+{numbered}
+
+Checks that failed: {", ".join(failed) or "none"}
+
+```diff
+{diff}
+```
+
+{EVIDENCE_RULES}
+Give the citation for each finding that is a real problem, by its number. Leave out a finding you
+cannot support: do not cite an unrelated line.
+Your final answer must be only a JSON object: {CITATION_SCHEMA}"""
 
 
 def _bullets(items: list[str]) -> str:

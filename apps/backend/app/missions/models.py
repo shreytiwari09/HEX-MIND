@@ -9,9 +9,10 @@ those.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 FeatureStatus = Literal["pending", "in_progress", "done", "failed", "skipped"]
 # completed: every feature is done or skipped (validators, if any, have not passed it yet).
@@ -173,12 +174,66 @@ class MilestonePlan(BaseModel):
     features: list[Feature] = Field(min_length=1, max_length=20)
 
 
+# Other ways to say an audience. Only plain synonyms: anything else is read as "unknown".
+_AUDIENCES = {
+    **{words: words for words in ("just me", "a few people", "public")},
+    **dict.fromkeys(("just them", "just you", "only me", "me"), "just me"),
+    **dict.fromkeys(("few people", "a few"), "a few people"),
+    **dict.fromkeys(("the public", "everyone", "anyone"), "public"),
+}
+_YES_NO = {"true": True, "yes": True, "false": False, "no": False}
+
+
+def _plain(value: Any) -> str:
+    """A model's word for a fact, without case, punctuation or underscores; "" if not text."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.lower().replace("_", " ").replace("-", " ").split()).strip(" .!")
+
+
+class Exposure(BaseModel):
+    """Where the app will run and what it handles, as the PM learned it from the user. What is
+    not known stays "unknown" or None, and counts as needing the security reviewer. A value that
+    makes no sense is read as not known, so one slip does not cost the PM's whole answer."""
+
+    audience: Literal["just me", "a few people", "public", "unknown"] = "unknown"
+    logins: bool | None = None
+    personal_data: bool | None = None
+    payments: bool | None = None
+    # The user asked for a security review; None: not said, False: took it back.
+    requested: bool | None = None
+    # Recorded by the app, never by the PM: why earlier plans of this chat had the reviewer.
+    earlier: SkipJsonSchema[list[str]] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _facts_are_an_object(cls, value: Any) -> Any:
+        return value if isinstance(value, (dict, Exposure)) else {}
+
+    @field_validator("audience", mode="before")
+    @classmethod
+    def _known_audience(cls, value: Any) -> str:
+        return _AUDIENCES.get(_plain(value), "unknown")
+
+    @field_validator("logins", "personal_data", "payments", "requested", mode="before")
+    @classmethod
+    def _yes_no_or_unknown(cls, value: Any) -> bool | None:
+        return value if isinstance(value, bool) else _YES_NO.get(_plain(value))
+
+    @field_validator("earlier", mode="before")
+    @classmethod
+    def _texts_only(cls, value: Any) -> list[str]:
+        return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
 class MissionPlan(BaseModel):
-    """A hand-written mission plan (PRD decision D24). Features run in the order given."""
+    """A mission plan, from the PM or written by hand (PRD decision D24). Features run in the
+    order given."""
 
     title: str = Field(min_length=3, max_length=120)
     milestones: list[MilestonePlan] = Field(min_length=1, max_length=8)
     validation_contract: list[Criterion] = Field(default_factory=list, max_length=100)
+    exposure: Exposure | None = None  # None: a plan written by hand, or before this existed
 
     @model_validator(mode="after")
     def _check(self) -> "MissionPlan":
@@ -225,6 +280,8 @@ class Finding(BaseModel):
     message: str
     contract_ref: str | None = None  # e.g. "VC-2.3"
     evidence: str | None = None  # e.g. test output
+    # A critical security problem the reviewer could not prove: the user decides, no builder.
+    needs_decision: bool = False
 
 
 class ValidatorReport(BaseModel):

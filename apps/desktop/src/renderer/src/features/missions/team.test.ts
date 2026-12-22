@@ -64,6 +64,13 @@ describe('team activity from real events', () => {
     expect(team[0]).toMatchObject({ id: 'qa', state: 'failed', doing: 'Verdict on m1: fail, 2 findings' })
   })
 
+  it('names the automatic secret scan when it reports', () => {
+    const report = { validator: 'secret-scan', milestone_id: 'm1', round: 1, verdict: 'fail', findings: 1, blocking: 1 }
+    const team = teamActivity([ev('validator_reported', 'secret-scan', report)], true)
+    expect(team).toHaveLength(1)
+    expect(team[0]).toMatchObject({ name: 'Secret scan', state: 'failed' })
+  })
+
   it('credits in-process worker agents under mission_runner to their persona', () => {
     const agent = (name: string, parent = 'mission_runner') =>
       ev('agent_started', name, { agent: name, framework: 'langgraph', kind: 'agent', parent })

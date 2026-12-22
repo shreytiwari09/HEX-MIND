@@ -48,6 +48,7 @@ from app.agents.variants import Variant
 from app.db import money
 from app.db.models import (
     AgentEvent,
+    Checkpoint,
     CheckResult,
     Connection,
     FeatureRow,
@@ -55,6 +56,7 @@ from app.db.models import (
     LLMCall,
     Milestone,
     Mission,
+    Need,
     Project,
     Run,
     ValidatorReportRow,
@@ -72,7 +74,14 @@ from app.missions.models import (
     SkillUse,
     ValidatorReport,
 )
-from app.missions.validators import VALIDATORS, FeatureSnap, ValidationContext
+from app.missions.validators import (
+    SECRET_SCAN,
+    SECURITY_REVIEW,
+    VALIDATORS,
+    FeatureSnap,
+    ValidationContext,
+    run_secret_scan,
+)
 from app.orchestration.run import NO_CHANGES_FEEDBACK, set_status
 from app.orchestration.services import Services
 from app.plugins import registry as plugin_registry
@@ -143,6 +152,15 @@ def _check_ok(name: str, outcome: CheckOutcome) -> bool:
     """Tests must pass *and* have run some (exit 0 with no tests proves nothing); any other
     check just has to pass."""
     return accepted(outcome) if name == CHECK_NAME else outcome.passed
+
+
+def _finding_line(validator: str, finding: Finding) -> str:
+    """One finding as the user reads it when a milestone needs them."""
+    severity = "critical, not proven" if finding.needs_decision else finding.severity
+    where = finding.file or ""
+    if finding.file and finding.line:
+        where += f":{finding.line}"
+    return f"[{validator}, {severity}] " + (f"{where}: " if where else "") + finding.message
 
 
 class MissionAborted(RuntimeError):
@@ -962,49 +980,105 @@ class MissionRunner:
     async def validate_round(
         self, milestone_id: uuid.UUID, round_no: int
     ) -> tuple[Literal["ok", "stopped", "fix"], list[FeatureJob]]:
-        """One round of the milestone's validators (PRD §8.5). "ok": the milestone passed (or none
-        is required). "fix": findings go back to the builders as these jobs, and the graph runs
-        the round again after them. "stopped": paused, or the user decides (a Need was raised);
-        findings that remain after MAX_VALIDATION_ROUNDS rounds end here too."""
+        """One round of the milestone's validators (PRD §8.5), and always the secret scan. "ok":
+        nothing blocks (the milestone is "passed" only if a validator is required). "fix":
+        findings go back to the builders as these jobs, and the graph runs the round again after
+        them. "stopped": paused, or the user decides (a Need was raised); findings that remain
+        after MAX_VALIDATION_ROUNDS rounds end here too."""
         async with self.services.sessionmaker() as session:
             milestone = await session.get(Milestone, milestone_id)
             assert milestone is not None
             key, required = milestone.key, list(milestone.validators)
         runnable = [name for name in required if name in VALIDATORS]
-        if not runnable:
-            return "ok", []  # none required (or none built yet): the milestone stays "completed"
-
         if not await self.running():
             return "stopped", []
+        await self._keep_interrupted(milestone_id)
         reports = await self._run_validators(milestone_id, key, runnable, round_no)
+        undecided = await self._undecided(milestone_id, key)
         failed = [r for r in reports if r.verdict == "fail"]
-        unavailable = [r for r in reports if r.verdict == "needs_user"]
-        if not failed and not unavailable:
-            await self.set_milestone(milestone_id, "passed")
-            return "ok", []
-        if not failed:
-            await self._need_validation(
-                milestone_id,
-                key,
-                "validator_unavailable",
+        unavailable = [
+            r
+            for r in reports
+            if r.verdict == "needs_user" and not any(f.needs_decision for f in r.findings)
+        ]
+        if failed:
+            jobs = await self._fix_jobs(milestone_id, failed)
+            if jobs and round_no < MAX_VALIDATION_ROUNDS:
+                return "fix", jobs
+            await self.set_milestone(milestone_id, "failed")
+            kind = "milestone_failed"
+            summary = (
+                f"The milestone “{key}” still fails validation after {round_no} rounds."
+                if jobs
+                else f"The milestone “{key}” fails validation, and no feature is left to fix it in."
+            )
+        elif unavailable:
+            kind = "validator_unavailable"
+            summary = (
                 "A validator could not check this milestone: "
                 + "; ".join(r.validator for r in unavailable)
-                + ". Nothing was marked as passing.",
-                unavailable,
+                + ". Nothing was marked as passing."
             )
-            return "stopped", []
-        if round_no < MAX_VALIDATION_ROUNDS:
-            jobs = await self._fix_jobs(milestone_id, failed)
-            return ("fix", jobs) if jobs is not None else ("stopped", [])
-        await self.set_milestone(milestone_id, "failed")
+        elif undecided:
+            kind = "security_unproven"
+            summary = (
+                "The security reviewer reported a critical problem it could not prove. Nothing "
+                "was marked as passing. Retry reviews the milestone again; Accept goes on "
+                "without a pass."
+            )
+        else:
+            if runnable:  # none required: the milestone stays "completed"
+                await self.set_milestone(milestone_id, "passed")
+            return "ok", []
         await self._need_validation(
-            milestone_id,
-            key,
-            "milestone_failed",
-            f"The milestone “{key}” still fails validation after {MAX_VALIDATION_ROUNDS} rounds.",
-            failed,
+            milestone_id, key, kind, summary, [*undecided, *failed, *unavailable]
         )
         return "stopped", []
+
+    async def _keep_interrupted(self, milestone_id: uuid.UUID) -> None:
+        """A rework that was interrupted (a pause, an outage, a retry) left its feature open, with
+        its last accepted version in the project. That version is what is validated now, so the
+        feature counts as built; if the problem is still there, it goes back to its builder."""
+        async with self.services.sessionmaker.begin() as session:
+            mission = await session.get(Mission, self.mission_id)
+            assert mission is not None
+            for row in await session.scalars(
+                select(FeatureRow).where(
+                    FeatureRow.milestone_id == milestone_id,
+                    FeatureRow.status == "pending",
+                    FeatureRow.commit.is_not(None),
+                )
+            ):
+                await service.set_feature(session, mission, row, "done", chat=False)
+
+    async def _undecided(self, milestone_id: uuid.UUID, key: str) -> list[ValidatorReport]:
+        """The critical problems the security reviewer could not prove and the user has not decided
+        on, from every round since they last answered for this milestone. A later review that no
+        longer mentions one does not settle it: no builder was asked to fix it."""
+        async with self.services.sessionmaker() as session:
+            answers = await session.scalars(
+                select(Need).where(
+                    Need.mission_id == self.mission_id,
+                    Need.kind.in_(service.VALIDATION_NEEDS),
+                    Need.answered_at.is_not(None),
+                )
+            )
+            answered = [n.answered_at for n in answers if n.evidence.get("milestone_id") == key]
+            rows = await session.scalars(
+                select(ValidatorReportRow)
+                .where(ValidatorReportRow.milestone_id == milestone_id)
+                .order_by(ValidatorReportRow.created_at)
+            )
+            reports = [
+                ValidatorReport.model_validate(r.data)
+                for r in rows
+                if not answered or r.created_at > max(answered)
+            ]
+        return [
+            r.model_copy(update={"findings": left})
+            for r in reports
+            if (left := [f for f in r.findings if f.needs_decision])
+        ]
 
     async def _run_validators(
         self, milestone_id: uuid.UUID, key: str, names: list[str], round_no: int
@@ -1038,7 +1112,10 @@ class MissionRunner:
                 )
             )
             criteria = [
-                c for c in mission_row.validation_contract or [] if c.get("feature") in keys
+                c
+                for c in mission_row.validation_contract or []
+                if c.get("feature") in keys  # a security criterion may be about the whole app
+                or (c.get("how") == SECURITY_REVIEW and not c.get("feature"))
             ]
         vc = ValidationContext(
             criteria=criteria,
@@ -1052,9 +1129,11 @@ class MissionRunner:
             load_checks=load_checks,
             variant=self.variant,
         )
-        outcomes = await asyncio.gather(
-            *(VALIDATORS[name](vc, key, snaps) for name in names), return_exceptions=True
-        )
+        jobs = [VALIDATORS[name](vc, key, snaps) for name in names]
+        if "security" not in names:  # it does the same scan itself
+            names = [*names, SECRET_SCAN]
+            jobs.append(run_secret_scan(vc, key, snaps))
+        outcomes = await asyncio.gather(*jobs, return_exceptions=True)
         reports: list[ValidatorReport] = []
         for name, outcome in zip(names, outcomes, strict=True):
             if isinstance(outcome, BaseException):
@@ -1071,9 +1150,27 @@ class MissionRunner:
                         )
                     ],
                 )
+            if (
+                name == SECRET_SCAN
+                and outcome.verdict == "pass"
+                and not await self._scan_reported(milestone_id)
+            ):
+                continue  # a clean scan is recorded only when it clears an earlier report
             reports.append(outcome)
         await self._store_reports(milestone_id, reports, round_no)
         return reports
+
+    async def _scan_reported(self, milestone_id: uuid.UUID) -> bool:
+        async with self.services.sessionmaker() as session:
+            found = await session.scalar(
+                select(ValidatorReportRow.id)
+                .where(
+                    ValidatorReportRow.milestone_id == milestone_id,
+                    ValidatorReportRow.validator == SECRET_SCAN,
+                )
+                .limit(1)
+            )
+        return found is not None
 
     async def _feature_snaps(self, milestone_id: uuid.UUID) -> list[FeatureSnap]:
         async with self.services.sessionmaker() as session:
@@ -1084,13 +1181,22 @@ class MissionRunner:
                     .order_by(FeatureRow.position)
                 )
             )
+            built = list(
+                await session.scalars(
+                    select(Checkpoint)
+                    .where(Checkpoint.feature_id.in_([r.id for r in rows]))
+                    .order_by(Checkpoint.created_at)
+                )
+            )
         return [
             FeatureSnap(
                 key=r.key,
                 title=r.title,
                 persona=r.persona_id,
                 expected_behavior=list(r.spec.get("expected_behavior", [])),
-                commit=r.commit if r.status == "done" else None,
+                commit=r.commit,
+                commits=tuple(c.commit for c in built if c.feature_id == r.id),
+                skipped=r.status == "skipped",
             )
             for r in rows
         ]
@@ -1130,14 +1236,14 @@ class MissionRunner:
 
     async def _fix_jobs(
         self, milestone_id: uuid.UUID, failed: list[ValidatorReport]
-    ) -> list[FeatureJob] | None:
+    ) -> list[FeatureJob]:
         """Give each feature its validators' blocking findings, exactly as reported (PRD §8.6:
         the same persona gets the findings). Findings about the milestone as a whole go to its
-        last feature. None when no feature of the milestone was built, so nothing can be fixed."""
+        last feature. None are returned when every feature was skipped: nobody can fix it."""
         snaps = await self._feature_snaps(milestone_id)
-        built = [s.key for s in snaps if s.commit]
+        built = [s.key for s in snaps if s.commit and not s.skipped]
         if not built:
-            return None
+            return []
         by_feature: dict[str, list[str]] = {}
         for report in failed:
             for finding in report.blocking:
@@ -1189,12 +1295,14 @@ class MissionRunner:
                     summary=summary,
                     evidence={
                         "milestone_id": key,
-                        "findings": [
-                            f"[{r.validator}, {f.severity}] {f.message}"
-                            for r in reports
-                            for f in r.findings
-                            if f.severity != "info"
-                        ][:20],
+                        "findings": list(
+                            dict.fromkeys(  # a problem reported in two rounds is one problem
+                                _finding_line(r.validator, f)
+                                for r in reports
+                                for f in r.findings
+                                if f.severity != "info"
+                            )
+                        )[:20],
                     },
                 )
 

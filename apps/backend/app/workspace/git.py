@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
@@ -142,37 +142,34 @@ def remove_worktree(root: Path, path: Path) -> None:
 _NO_HEX = ":(exclude).hex"
 
 
+def _patch(worktree: Path, command: str, *args: str) -> str:
+    """The unified diff of `git show` or `git diff`, the same whatever the user's git settings."""
+    plain = ("--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/")
+    return _git(worktree, "-c", "core.quotePath=off", command, "--no-renames", *plain, *args).stdout
+
+
 def commit_diff(worktree: Path, commit: str) -> str:
     """The unified diff a commit made, without the mission's own `.hex/` files."""
-    return _git(worktree, "show", "--no-renames", "--format=", commit, "--", ".", _NO_HEX).stdout
+    return _patch(worktree, "show", "--format=", commit, "--", ".", _NO_HEX)
 
 
-def range_diff(worktree: Path, base: str, head: str) -> str:
-    """The unified diff between two commits, without `.hex/`."""
-    return _git(worktree, "diff", "--no-renames", base, head, "--", ".", _NO_HEX).stdout
-
-
-def feature_diff(worktree: Path, commit: str, key: str) -> str:
-    """Everything one feature changed: its checkpoint commits (subject `<key>: ...`, the first
-    build and any redo after a validator's findings) taken together, limited to the files those
-    commits touched so other features' commits in between do not leak in, without `.hex/`.
-    Falls back to the latest commit alone when the checkpoints cannot be found."""
-    log = _git(worktree, "log", "--format=%H%x00%s", commit, check=False).stdout
-    mine = [
-        sha
-        for sha, _, subject in (line.partition("\0") for line in log.splitlines())
-        if subject.startswith(f"{key}: ")
-    ]
-    if len(mine) > 1 and (base := parent_of(worktree, mine[-1])):
-        paths: set[str] = set()
-        for sha in mine:
-            names = _git(
-                worktree, "show", "--no-renames", "--name-only", "-z", "--format=", sha
-            ).stdout
-            paths.update(n for n in names.split("\0") if n and not n.startswith(".hex/"))
-        if paths:
-            return _git(worktree, "diff", "--no-renames", base, commit, "--", *sorted(paths)).stdout
-    return commit_diff(worktree, commit)
+def changes_diff(worktree: Path, commits: Sequence[str]) -> str:
+    """Everything some commits of one branch changed, taken together: from before the oldest to the
+    newest, limited to the files they touched so other commits in between do not leak in, without
+    `.hex/`."""
+    if len(commits) == 1:
+        return commit_diff(worktree, commits[0])
+    # On one branch the oldest is the ancestor of them all, and the newest is an ancestor of none.
+    oldest = _git(worktree, "merge-base", "--octopus", *commits).stdout.strip()
+    newest = _git(worktree, "merge-base", "--independent", *commits).stdout.split()[0]
+    paths: set[str] = set()
+    for sha in commits:
+        names = _git(worktree, "show", "--no-renames", "--name-only", "-z", "--format=", sha).stdout
+        paths.update(n for n in names.split("\0") if n and not n.startswith(".hex/"))
+    base = parent_of(worktree, oldest)
+    if not paths or base is None:
+        return commit_diff(worktree, newest)
+    return _patch(worktree, "diff", base, newest, "--", *sorted(paths))
 
 
 def parent_of(worktree: Path, commit: str) -> str | None:

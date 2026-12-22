@@ -284,7 +284,9 @@ async def test_from_an_idea_to_a_finished_mission(
     from tests.test_mission_runner import approve, finish
 
     builders = Script()
-    pm = PM(asking("Who uses it?"), planning())
+    # Known to be harmless, so no security reviewer: this test plays only the PM and the builders.
+    facts = {"audience": "just me", "logins": False, "personal_data": False, "payments": False}
+    pm = PM(asking("Who uses it?"), planning({**PLAN, "exposure": facts}))
 
     def handler(request: LLMRequest) -> Completion:
         return pm(request) if request.purpose == "planner" else builders(request)
@@ -332,7 +334,6 @@ async def test_the_pm_is_told_to_size_the_plan_to_the_task_and_use_fewer_validat
     prompt = pm.prompts[0]
     assert "Size the plan to the task" in prompt
     assert "a module and its tests are one feature" in prompt
-    assert "Add security only to a milestone that handles" in prompt
     assert "code-reviewer and security on every milestone" not in prompt
 
 

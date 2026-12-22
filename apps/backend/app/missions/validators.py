@@ -14,8 +14,10 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeVar
 
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
 
 from app.agents import roles
 from app.agents.chat_model import HexChatModel
@@ -27,8 +29,9 @@ from app.context.project_notes import (
     project_memory_for_run,
 )
 from app.context.redact import find_secrets, is_secret_file
+from app.missions import evidence
 from app.missions.models import CommandResult, Finding, ValidatorReport
-from app.orchestration.graph import run_agent, structured_call
+from app.orchestration.graph import StructuredResult, run_agent, structured_call
 from app.orchestration.services import Services
 from app.providers.assignments import route_for
 from app.providers.router import CallContext
@@ -36,11 +39,22 @@ from app.sandbox.runner import CheckOutcome, accepted, check_summary
 from app.telemetry.hub import TelemetryHub
 from app.workspace import git
 
+T = TypeVar("T", bound=BaseModel)
 MAX_DIFF_CHARS = 12_000
 OUTPUT_IN_REPORT = 1500
+BLOCKING = ("major", "critical")
 STANDARD_CHECKS = ("test", "typecheck", "lint")
 ACCEPTANCE_DIR = "tests/acceptance"
 _CONTRACT_ID = re.compile(r"VC-\d+(?:\.\d+)*")
+# The report name of the scan when it runs without the security reviewer.
+SECRET_SCAN = "secret-scan"
+# Source code, where an unquoted value is an expression and not a secret. JSON quotes every value.
+CODE_SUFFIXES = frozenset(
+    ".js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .py .go .rs .java .kt .swift .rb .php "
+    ".cs .c .h .cpp .hpp .dart .scala .html .htm .json".split()
+)
+# They name the settings an app reads, without values; their lines are scanned like any other.
+EXAMPLE_FILES = frozenset({".env.example", ".env.sample", ".env.template"})
 DEPENDENCY_FILES = frozenset(
     {
         "package.json",
@@ -59,13 +73,36 @@ DEPENDENCY_FILES = frozenset(
 )
 
 
+SECURITY_REVIEW = "security review"  # a contract criterion's `how` that only this reviewer covers
+LOCK_FILES = frozenset(
+    {
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "uv.lock",
+        "poetry.lock",
+        "Pipfile.lock",
+        "Cargo.lock",
+        "Gemfile.lock",
+        "composer.lock",
+        "go.sum",
+    }
+)
+
+
 @dataclass(frozen=True)
 class FeatureSnap:
     key: str
     title: str
     persona: str
     expected_behavior: list[str]
-    commit: str | None  # the feature's checkpoint; None for a skipped feature
+    commit: str | None  # its latest checkpoint; None when it was never built
+    commits: tuple[str, ...] = ()  # all its checkpoints: the first build and every rework
+    skipped: bool = False  # what was built stays in the project, but nobody works on it again
+
+    @property
+    def history(self) -> tuple[str, ...]:
+        return self.commits or ((self.commit,) if self.commit else ())
 
 
 @dataclass
@@ -94,17 +131,22 @@ async def _notes(vc: ValidationContext) -> str:
     )
 
 
-def _blocked(errors: list[str]) -> roles.ReviewResult:
-    return roles.ReviewResult(
+def _blocked(errors: list[str]) -> roles.EvidenceReview:
+    return roles.EvidenceReview(
         verdict="blocked", summary="The reviewer did not produce a valid verdict."
     )
 
 
-async def _ask(
-    vc: ValidationContext, *, agent: str, persona_id: str, prompt: str
-) -> tuple[roles.ReviewResult, bool]:
-    """One review by a model: (verdict, available). `available` is False when no provider produced a
-    valid verdict, which a validator must report as needs_user, never as a pass."""
+async def _call(
+    vc: ValidationContext,
+    schema: type[T],
+    fallback: Callable[[list[str]], T],
+    *,
+    agent: str,
+    persona_id: str,
+    prompt: str,
+) -> StructuredResult[T]:
+    """One structured model call as a reviewer persona."""
     async with vc.services.sessionmaker() as session:
         route = await route_for(session, persona_id)
     llm = HexChatModel(
@@ -120,54 +162,143 @@ async def _ask(
         max_tokens=2048,
     )
     name = re.sub(r"\W", "_", agent)
-    result = await run_agent(
+    return await run_agent(
         name,
         lambda: structured_call(
             llm,
-            roles.ReviewResult,
+            schema,
             prompt,
             agent=name,
-            fallback=_blocked,
+            fallback=fallback,
             telemetry=vc.telemetry,
             user_message=f"Review: {agent}",
         ),
         telemetry=vc.telemetry,
         parent="validator",
     )
+
+
+async def _ask(
+    vc: ValidationContext, *, agent: str, persona_id: str, prompt: str
+) -> tuple[roles.EvidenceReview, bool]:
+    """One review by a model: (verdict, available). `available` is False when no provider produced a
+    valid verdict, which a validator must report as needs_user, never as a pass."""
+    result = await _call(
+        vc, roles.EvidenceReview, _blocked, agent=agent, persona_id=persona_id, prompt=prompt
+    )
     available = result.status != "fallback" and result.value.verdict != "blocked"
     return result.value, available
 
 
-def _findings_from(review: roles.ReviewResult, feature_id: str | None) -> list[Finding]:
-    """The reviewer's findings, plus a blocking one when it asked for changes without citing any
-    (so a request for changes can never be lost)."""
-    findings = [
-        Finding(
-            feature_id=feature_id,
-            file=f.file,
-            line=f.line,
-            severity=f.severity,
-            message=f.message,
+async def _ask_evidence(
+    vc: ValidationContext, *, agent: str, persona_id: str, prompt: str
+) -> list[roles.NumberedCitation] | None:
+    """The citations a reviewer gives when asked for them; None when it did not answer."""
+    result = await _call(
+        vc,
+        roles.CitationAnswer,
+        lambda errors: roles.CitationAnswer(citations=[]),
+        agent=agent,
+        persona_id=persona_id,
+        prompt=prompt,
+    )
+    return None if result.status == "fallback" else result.value.citations
+
+
+def _claims(review: roles.EvidenceReview) -> list[roles.EvidenceFinding]:
+    """The reviewer's findings, plus a major one when it asked for changes without a blocking
+    finding (so a request for changes can never be lost)."""
+    claims = list(review.findings)
+    if review.verdict == "changes_requested" and not any(c.severity in BLOCKING for c in claims):
+        message = review.summary or "The reviewer requested changes."
+        claims.append(roles.EvidenceFinding(severity="major", message=message))
+    return claims
+
+
+async def _review(
+    vc: ValidationContext,
+    *,
+    agent: str,
+    persona_id: str,
+    prompt: str,
+    diff: str,
+    feature_id: str | None = None,
+    failed: frozenset[str] = frozenset(),
+    ask_user_if_critical: bool = False,
+) -> tuple[list[Finding], bool]:
+    """One review whose major and critical findings block only with evidence code can verify in
+    `diff` (as shown to the reviewer) or `failed` (this round's failed checks): (findings,
+    available). When none of them has any, the reviewer is asked for it once. What stays
+    unverified is kept as a minor finding that says so. No answer to that question counts as an
+    unavailable reviewer: a request for changes nobody settled is not a pass. With
+    `ask_user_if_critical`, an unverified critical finding is always asked about, and is left to
+    the user if it stays unverified."""
+    review, available = await _ask(vc, agent=agent, persona_id=persona_id, prompt=prompt)
+    claims = _claims(review)
+    proofs = {
+        i: evidence.verify(c, diff, failed) for i, c in enumerate(claims) if c.severity in BLOCKING
+    }
+    order = [i for i, p in proofs.items() if not p.ok]
+    critical = ask_user_if_critical and any(claims[i].severity == "critical" for i in order)
+    if available and order and (critical or len(order) == len(proofs)):
+        citations = await _ask_evidence(
+            vc,
+            agent=agent,
+            persona_id=persona_id,
+            prompt=roles.evidence_prompt(
+                claims=[f"[{claims[i].severity}] {claims[i].message}" for i in order],
+                reasons=[proofs[i].text for i in order],
+                diff=diff,
+                failed=sorted(failed),
+            ),
         )
-        for f in review.findings
-    ]
-    if review.verdict == "changes_requested" and not any(
-        f.severity in ("major", "critical") for f in findings
-    ):
-        findings.append(
-            Finding(
-                feature_id=feature_id,
-                severity="major",
-                message=review.summary or "The reviewer requested changes.",
-            )
+        available = citations is not None
+        for cited in citations or []:
+            if 1 <= cited.finding <= len(order) and not proofs[order[cited.finding - 1]].ok:
+                proofs[order[cited.finding - 1]] = evidence.verify(cited, diff, failed)
+    return [
+        _finding(c, proofs.get(i), feature_id, ask_user_if_critical) for i, c in enumerate(claims)
+    ], available
+
+
+def _finding(
+    claim: roles.EvidenceFinding,
+    proof: evidence.Proof | None,
+    feature_id: str | None,
+    ask_user_if_critical: bool,
+) -> Finding:
+    finding = Finding(
+        feature_id=feature_id,
+        file=claim.file,
+        line=claim.line,
+        severity=claim.severity,
+        message=claim.message,
+    )
+    if proof is None:  # never blocks, so nothing was verified
+        return finding
+    if proof.ok:
+        finding.evidence = proof.text
+        if proof.file:
+            finding.file, finding.line = proof.file, proof.line
+        return finding
+    finding.severity = "minor"
+    if ask_user_if_critical and claim.severity == "critical":
+        finding.needs_decision = True
+        finding.message += (
+            f" (Not verified, so you decide: the reviewer called this critical, but {proof.text}.)"
         )
-    return findings
+        return finding
+    finding.message += (
+        f" (Not verified, so it does not block: the reviewer called this {claim.severity}, but "
+        f"{proof.text}.)"
+    )
+    return finding
 
 
 def _verdict(findings: list[Finding], unavailable: bool) -> str:
-    if any(f.severity in ("major", "critical") for f in findings):
+    if any(f.severity in BLOCKING for f in findings):
         return "fail"
-    return "needs_user" if unavailable else "pass"
+    return "needs_user" if unavailable or any(f.needs_decision for f in findings) else "pass"
 
 
 def _check_line(name: str, outcome: CheckOutcome) -> str:
@@ -180,10 +311,14 @@ def _check_line(name: str, outcome: CheckOutcome) -> str:
     return f"{name}: " + ("passed" if outcome.passed else f"FAILED (exit {outcome.exit_code})")
 
 
-def _truncate(diff: str) -> str:
+def _shown(diff: str) -> str:
+    """The diff as a reviewer sees it. When it is too long, lock files go last: nobody reviews
+    them, and one can fill the whole limit and hide the code."""
     if len(diff) <= MAX_DIFF_CHARS:
         return diff
-    return diff[:MAX_DIFF_CHARS] + "\n… (diff truncated)"
+    files = re.split(r"^(?=diff --git )", diff, flags=re.MULTILINE)
+    files.sort(key=lambda text: Path(text.split("\n", 1)[0]).name in LOCK_FILES)
+    return "".join(files)[:MAX_DIFF_CHARS] + "\n" + evidence.TRUNCATED
 
 
 # ---------- scrutiny ----------
@@ -196,6 +331,7 @@ async def run_scrutiny(
     findings: list[Finding] = []
     commands: list[CommandResult] = []
     summaries: list[str] = []
+    failed: set[str] = set()
     checks = await vc.load_checks()
 
     if "test" not in checks:
@@ -221,6 +357,7 @@ async def run_scrutiny(
         summaries.append(_check_line(name, outcome))
         passed = accepted(outcome) if name == "test" else outcome.passed
         if not passed:
+            failed.add(name)
             findings.append(
                 Finding(
                     severity="critical" if name in ("test", "typecheck") else "major",
@@ -233,17 +370,21 @@ async def run_scrutiny(
     reviewed = [f for f in features if f.commit]
     unavailable = False
     results = await asyncio.gather(
-        *(_review_feature(vc, f, "; ".join(summaries) or "no checks ran") for f in reviewed)
+        *(
+            _review_feature(vc, f, "; ".join(summaries) or "no checks ran", frozenset(failed))
+            for f in reviewed
+        )
     )
-    for feature, (review, available) in zip(reviewed, results, strict=True):
-        findings.extend(_findings_from(review, feature.key))
+    for feature, (reviewer_findings, available) in zip(reviewed, results, strict=True):
+        findings.extend(reviewer_findings)
         unavailable = unavailable or not available
         if not available:
             findings.append(
                 Finding(
                     feature_id=feature.key,
                     severity="info",
-                    message="The reviewer for this feature was unavailable: it was not reviewed.",
+                    message="The reviewer for this feature was unavailable: its review is not "
+                    "complete.",
                 )
             )
     return ValidatorReport(
@@ -256,30 +397,52 @@ async def run_scrutiny(
 
 
 async def _review_feature(
-    vc: ValidationContext, feature: FeatureSnap, check_line: str
-) -> tuple[roles.ReviewResult, bool]:
+    vc: ValidationContext,
+    feature: FeatureSnap,
+    check_line: str,
+    failed: frozenset[str] = frozenset(),
+) -> tuple[list[Finding], bool]:
     assert feature.commit is not None
-    diff = await run_in_threadpool(git.feature_diff, vc.worktree, feature.commit, feature.key)
+    diff = _shown(await run_in_threadpool(git.changes_diff, vc.worktree, feature.history))
     prompt = roles.reviewer_prompt(
         title=feature.title,
         criteria=feature.expected_behavior,
-        diff=_truncate(diff) or "(no changes)",
+        diff=diff or "(no changes)",
         check_summary=check_line,
         instructions=await _notes(vc),
+        evidence=True,
     )
-    return await _ask(vc, agent=f"review-{feature.key}", persona_id="code-reviewer", prompt=prompt)
+    return await _review(
+        vc,
+        agent=f"review-{feature.key}",
+        persona_id="code-reviewer",
+        prompt=prompt,
+        diff=diff,
+        feature_id=feature.key,
+        failed=failed,
+    )
 
 
 # ---------- security ----------
+
+
+def _diff_path(name: str) -> str:
+    """The path in a diff header: git ends a name with a space in a tab, and quotes and escapes one
+    with special characters."""
+    name = name.rstrip("\t")
+    if name.startswith('"'):
+        raw = name[1:-1].encode().decode("unicode_escape").encode("latin-1")
+        name = raw.decode(errors="replace")
+    return name.removeprefix("b/")
 
 
 def added_lines(diff: str) -> list[tuple[str, int, str]]:
     """(file, line number, text) of every line a unified diff adds."""
     out: list[tuple[str, int, str]] = []
     path, number = "", 0
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[4:].removeprefix("b/")
+    for line in diff.split("\n"):  # splitlines() would also break a line at a form feed
+        if line.startswith(("+++ b/", '+++ "b/')):
+            path = _diff_path(line[4:])
         elif line.startswith("@@"):
             match = re.search(r"\+(\d+)", line)
             number = int(match.group(1)) if match else 0
@@ -292,32 +455,25 @@ def added_lines(diff: str) -> list[tuple[str, int, str]]:
 
 
 def changed_files(diff: str) -> list[str]:
-    return [m.group(1) for m in re.finditer(r"^\+\+\+ b/(.+)$", diff, re.MULTILINE)]
-
-
-async def run_security(
-    vc: ValidationContext, milestone_key: str, features: list[FeatureSnap]
-) -> ValidatorReport:
-    """A deterministic scan for committed secrets and risky files, then a model's security
-    review."""
-    committed = [f for f in features if f.commit]
-    findings: list[Finding] = []
-    if not committed:
-        return ValidatorReport(validator="security", milestone_id=milestone_key, verdict="pass")
-    first = committed[0].commit
-    assert first is not None
-    base = await run_in_threadpool(git.parent_of, vc.worktree, first)
-    head = committed[-1].commit
-    assert head is not None
-    diff = (
-        await run_in_threadpool(git.range_diff, vc.worktree, base, head)
-        if base
-        else await run_in_threadpool(git.commit_diff, vc.worktree, head)
+    """The files a diff adds or changes, binary ones (which have no `+++` line) included."""
+    names = re.finditer(
+        r"^(?:\+\+\+ (\"?b/.+)|Binary files .+? and (\"?b/.+) differ)$", diff, re.MULTILINE
     )
-    files = changed_files(diff)
+    return [_diff_path(m[1] or m[2]) for m in names]
 
-    for path in files:
-        if is_secret_file(path):
+
+def _milestone_diff(worktree: Path, features: list[FeatureSnap]) -> str:
+    """Everything the milestone's own checkpoints changed, reworks and skipped features included:
+    what a skipped feature had built is still in the project. Empty when nothing was built."""
+    commits = [c for f in features for c in f.history]
+    return git.changes_diff(worktree, commits) if commits else ""
+
+
+def scan_secrets(diff: str) -> list[Finding]:
+    """The deterministic scan of a diff for secret files and secrets in added lines."""
+    findings: list[Finding] = []
+    for path in changed_files(diff):
+        if is_secret_file(path) and Path(path).name not in EXAMPLE_FILES:
             findings.append(
                 Finding(
                     file=path,
@@ -325,8 +481,11 @@ async def run_security(
                     message="A file that normally holds secrets was added to the project.",
                 )
             )
-    for path, number, text in added_lines(diff):
-        for kind in find_secrets(text):
+    lines = added_lines(diff)
+    for i, (path, number, text) in enumerate(lines):
+        if "PRIVATE KEY-----" in text:  # the key itself is on the lines below its header
+            text = "\n".join([text, *(t for p, _, t in lines[i + 1 : i + 3] if p == path)])
+        for kind in find_secrets(text, code=Path(path).suffix.lower() in CODE_SUFFIXES):
             findings.append(
                 Finding(
                     file=path,
@@ -336,6 +495,32 @@ async def run_security(
                     "committed: read them from the environment.",
                 )
             )
+    return findings
+
+
+async def run_secret_scan(
+    vc: ValidationContext, milestone_key: str, features: list[FeatureSnap]
+) -> ValidatorReport:
+    """The scan alone, for a milestone the security reviewer does not check. No model is asked."""
+    findings = scan_secrets(await run_in_threadpool(_milestone_diff, vc.worktree, features))
+    return ValidatorReport(
+        validator=SECRET_SCAN,
+        milestone_id=milestone_key,
+        verdict=_verdict(findings, False),  # type: ignore[arg-type]
+        findings=findings,
+    )
+
+
+async def run_security(
+    vc: ValidationContext, milestone_key: str, features: list[FeatureSnap]
+) -> ValidatorReport:
+    """A deterministic scan for committed secrets and risky files, then a model's security
+    review."""
+    if not any(f.commit for f in features):
+        return ValidatorReport(validator="security", milestone_id=milestone_key, verdict="pass")
+    diff = await run_in_threadpool(_milestone_diff, vc.worktree, features)
+    files = changed_files(diff)
+    findings = scan_secrets(diff)
     dependency_files = [p for p in files if Path(p).name in DEPENDENCY_FILES]
     if dependency_files:
         findings.append(
@@ -345,30 +530,42 @@ async def run_security(
             )
         )
 
+    mine = [c for c in vc.criteria if c.get("how") == SECURITY_REVIEW]
+    criteria = [f"- {c['id']}: {c['text']}" for c in mine]
+    agreed = (
+        "\nAlso check what was agreed with the user:\n" + "\n".join(criteria) if criteria else ""
+    )
     persona = apply(get_persona("security"), vc.variant)
     prompt = f"""{persona.instructions.strip()}
 
 Review this diff of the milestone "{milestone_key}" for security problems: injection, broken
 authentication or authorization, exposed secrets, unsafe dependencies and unsafe configuration.
-Cite the file and line of each problem. Only report real problems.
+Only report real problems.{agreed}
 {await _notes(vc)}
 Files changed: {", ".join(files) or "none"}
 Dependency files changed: {", ".join(dependency_files) or "none"}
 
 ```diff
-{_truncate(diff)}
+{_shown(diff)}
 ```
 
-Your final answer must be only a JSON object: {roles.REVIEW_SCHEMA}"""
-    review, available = await _ask(
-        vc, agent="security-review", persona_id="security", prompt=prompt
+{roles.EVIDENCE_RULES}
+Your final answer must be only a JSON object: {roles.EVIDENCE_SCHEMA}"""
+    reviewer_findings, available = await _review(
+        vc,
+        agent="security-review",
+        persona_id="security",
+        prompt=prompt,
+        diff=_shown(diff),
+        ask_user_if_critical=True,
     )
-    findings.extend(_findings_from(review, None))
+    findings.extend(reviewer_findings)
     if not available:
         findings.append(
             Finding(
                 severity="info",
-                message="The security reviewer was unavailable: only the automatic scan ran.",
+                message="The security reviewer was unavailable: only the automatic scan "
+                "is complete.",
             )
         )
     return ValidatorReport(

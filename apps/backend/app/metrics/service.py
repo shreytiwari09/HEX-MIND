@@ -23,6 +23,7 @@ from app.db.models import (
     Mission,
     ValidatorReportRow,
 )
+from app.missions.validators import SECRET_SCAN
 
 PROCESS_EVENTS = {
     "provider_fallback": "fallbacks",
@@ -198,8 +199,13 @@ async def compute(session: AsyncSession, scope: Scope) -> dict[str, Any]:
                 ValidatorReportRow.validator,
                 ValidatorReportRow.round,
                 ValidatorReportRow.verdict,
+                ValidatorReportRow.data,
             )
-            .where(ValidatorReportRow.mission_id.in_(scope.mission_ids))
+            .where(
+                ValidatorReportRow.mission_id.in_(scope.mission_ids),
+                # Recorded only when it finds something, so it would inflate the catch rate.
+                ValidatorReportRow.validator != SECRET_SCAN,
+            )
             .order_by(ValidatorReportRow.milestone_id, ValidatorReportRow.round)
         )
     ).all()
@@ -209,7 +215,10 @@ async def compute(session: AsyncSession, scope: Scope) -> dict[str, Any]:
     first_round: dict[tuple[Any, str], str] = {}
     last_round: dict[tuple[Any, str], str] = {}
     for r in reports:
-        first_round.setdefault((r.milestone_id, r.validator), r.verdict)
+        # It did check: it left a critical problem it could not prove to the user.
+        asked = any(f.get("needs_decision") for f in r.data.get("findings", []))
+        verdict = "asked_user" if r.verdict == "needs_user" and asked else r.verdict
+        first_round.setdefault((r.milestone_id, r.validator), verdict)
         last_round[(r.milestone_id, r.validator)] = r.verdict
     checked = len(first_round)
     caught = [k for k, v in first_round.items() if v == "fail"]

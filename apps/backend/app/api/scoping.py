@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import select
 
 from app.agents import variants
@@ -16,6 +16,7 @@ from app.api.missions import MissionOut, _mission_out
 from app.db.models import Project, ScopingSession
 from app.missions import scoping, service
 from app.missions.models import Coordination, MissionPlan
+from app.missions.security_need import security_note
 
 router = APIRouter(prefix="/scoping", tags=["scoping"])
 
@@ -56,6 +57,7 @@ class ScopingOut(BaseModel):
     status: str
     messages: list[dict[str, Any]]
     plan: dict[str, Any] | None
+    security_note: str | None = None  # whether the security reviewer is in the plan, and why
     prd: str | None
     error: str | None
     budget_usd: float | None
@@ -72,6 +74,15 @@ class ScopingOut(BaseModel):
     updated_at: datetime
 
 
+def _security_note(plan: dict[str, Any] | None) -> str | None:
+    if plan is None:
+        return None
+    try:
+        return security_note(MissionPlan.model_validate(plan))
+    except ValidationError:  # a stored plan the rules no longer accept: creating it says why
+        return None
+
+
 async def _out(session: SessionDep, row: ScopingSession) -> ScopingOut:
     await session.refresh(row)
     spent = await service.usage(session, row.run_id)  # the same totals a mission reports
@@ -83,6 +94,7 @@ async def _out(session: SessionDep, row: ScopingSession) -> ScopingOut:
         status=row.status,
         messages=row.messages,
         plan=row.plan,
+        security_note=_security_note(row.plan),
         prd=row.prd,
         error=row.error,
         budget_usd=float(row.budget_usd) if row.budget_usd is not None else None,

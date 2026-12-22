@@ -42,6 +42,7 @@ from app.db.session import release
 from app.events.schema import EventType
 from app.missions.models import Handoff
 from app.missions.recovery import REASON as RESTART_REASON
+from app.missions.service import VALIDATION_NEEDS
 from app.workspace import git
 
 REAL_AGENT_KINDS = ("agent", "llm")  # not the graph's own steps (attempt, gate, validate ...)
@@ -655,8 +656,7 @@ def _milestones(
         answers = [
             f"{n.kind}: {(n.answer or {}).get('action', 'not answered')}"
             for n in needs
-            if n.kind in ("milestone_failed", "validator_unavailable")
-            and n.evidence.get("milestone_id") == m.key
+            if n.kind in VALIDATION_NEEDS and n.evidence.get("milestone_id") == m.key
         ]
         reports = []
         for r in mine:
